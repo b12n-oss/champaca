@@ -142,6 +142,17 @@ The first public version. Champaca is still experimental: the
   the bytes waiting, as the JVM asks the kernel, where it was 0, and standard
   input's counts what champaca has buffered too
   (`test/java/AvailableCheck.java`).
+- A program can install its own signal handlers with `sun.misc.Signal`, so
+  a server's handler for USR1 or WINCH runs as on HotSpot: on a daemon
+  thread named `SIGUSR1 handler`, with the handler a registration replaced
+  handed back. QUIT, KILL, STOP, SEGV, BUS, FPE and ILL are refused with
+  HotSpot's message. The JDK's own handlers for TERM, INT and HUP are
+  registered as HotSpot registers them, so a program's handler for one of
+  those replaces the shutdown and putting the old one back restores it.
+  `new Signal("USR2")` threw `Unknown signal` before, and still does on a
+  jolt older than 0.8.28, which has no `sun.misc.Signal` for the natives to
+  call; TERM, INT and HUP run the shutdown hooks either way
+  (`test/java/SignalHandlerCheck.java`).
 
 #### Monitoring and management
 
