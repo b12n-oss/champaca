@@ -139,11 +139,13 @@
 (defn- signal-handle!
   "The JDK's Signal.handle0: the previous handler code, or -1, which the JDK
   turns into \"Signal already used by VM or OS\". Booted from jolt rather
-  than by champaca.main, TERM, INT and HUP stay jolt's (^C still interrupts
-  a REPL), so Java's registrations for them are refused, as HotSpot refuses
-  them under -Xrs, and the Terminator's quietly fails."
+  than by champaca.main, the JDK's own registration of TERM, INT and HUP
+  (the Terminator, during boot) is refused, so they stay jolt's and ^C still
+  interrupts a REPL; the Terminator's failure is quiet. Java code that
+  registers one of them after boot asked for it, and gets it."
   [nm code]
-  (if (and (not (:launcher? @state)) (#{"HUP" "INT" "TERM"} nm))
+  (if (and (not (:launcher? @state)) (not (contains? @state :boot-status))
+           (#{"HUP" "INT" "TERM"} nm))
     -1
     (signal-handle-jolt! nm code)))
 

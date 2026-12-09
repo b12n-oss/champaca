@@ -31,14 +31,15 @@
   (is (= "1.5" (ldk/invoke-static "java.lang.Float" "toString" 1.5))))
 
 ;; The JDK's Terminator registers TERM, INT and HUP at boot. Booted from jolt,
-;; those stay jolt's, so ^C still interrupts a REPL: jolt's handler table holds
-;; nothing for them, and a Java registration for one is refused as HotSpot
-;; refuses it under -Xrs.
+;; that registration is refused, so they stay jolt's and ^C still interrupts a
+;; REPL. Java code that registers one after boot asked for it, and gets it.
 (deftest shutdown-signals-stay-jolts
   (doseq [nm ["INT" "TERM" "HUP"]]
     (is (= "SIG_DFL" (str (sun.misc.Signal/handle (sun.misc.Signal. nm) sun.misc.SignalHandler/SIG_DFL))) nm))
-  (is (= "java.lang.IllegalArgumentException: Signal already used by VM or OS: SIGINT"
-         (try (ldk/invoke-static "sun.misc.Signal" "handle" (ldk/construct "sun.misc.Signal" "INT")
-                                 (ldk/get-static "sun.misc.SignalHandler" "SIG_IGN"))
-              nil
-              (catch :default e (ex-message e))))))
+  (let [hup (ldk/construct "sun.misc.Signal" "HUP")
+        dfl (ldk/get-static "sun.misc.SignalHandler" "SIG_DFL")
+        ign (ldk/get-static "sun.misc.SignalHandler" "SIG_IGN")]
+    (is (identical? dfl (ldk/invoke-static "sun.misc.Signal" "handle" hup ign)))
+    (is (= "SIG_IGN" (str (sun.misc.Signal/handle (sun.misc.Signal. "HUP") sun.misc.SignalHandler/SIG_IGN)))
+        "jolt's table holds the Java registration")
+    (is (identical? ign (ldk/invoke-static "sun.misc.Signal" "handle" hup dfl)))))

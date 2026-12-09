@@ -149,9 +149,10 @@ The first public version. Champaca is still experimental: the
   HotSpot's message. The JDK's own handlers for TERM, INT and HUP are
   registered as HotSpot registers them, so a program's handler for one of
   those replaces the shutdown and putting the old one back restores it.
-  That holds for `champaca.main`. Booted from jolt with `champaca.api`, TERM,
-  INT and HUP stay jolt's, so Ctrl-C still interrupts a REPL, and a Java
-  registration for one is refused as HotSpot refuses it under `-Xrs`.
+  That holds for `champaca.main`. Booted from jolt with `champaca.api`, the
+  JDK's own registration of TERM, INT and HUP is refused, so they stay
+  jolt's and Ctrl-C still interrupts a REPL; Java code that registers one
+  of them after boot gets it.
   `new Signal("USR2")` threw `Unknown signal` before, and still does on a
   jolt older than 0.8.28, which has no `sun.misc.Signal` for the natives to
   call; TERM, INT and HUP run the shutdown hooks either way
