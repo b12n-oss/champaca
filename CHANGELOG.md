@@ -635,6 +635,7 @@ program may notice, and changes to the tasks.
 
 Refactors and licensing work with no change in behavior.
 
+- CI's battery lanes that run the libraries cache `~/.m2/repository`, keyed on `test/libs/libs.edn`, so `jolt libs:fetch` goes to Maven Central only when a pinned jar changes, and it retries a failed download six times, backing off, instead of twice. Fetching every jar on every run, two runs of #279 on 2026-12-09 failed when Central answered HTTP 429.
 - CI's metrics job caches `~/.m2/repository` and `~/.jolt/gitlibs`, keyed on `deps.edn`, so it doesn't fetch jolt-metrics' Maven dependencies on every run. Two runs on 2026-11-22 (#257 and #258) failed there because Maven Central answered HTTP 429, and both passed on a rerun.
 - codegen's `entry-defs` builds each guarded entry's handler clauses in `entry-clauses`, which leaves `codegen.clj` with 10 jolt-metrics warnings, down from 11. A cache-off trace of ten test programs, each under the default settings, `CHAMPACA_BT=1` and `CHAMPACA_LINES=all`, gave 40,917 methods, each with the text a run before the change gave it.
 - `objects.ss` goes from 6 jolt-metrics warnings to 5. `find-class` is its one table lookup, with a miss going to `find-class-slow`. `package-private-selection` finds the classes between the receiver's and the method's in `classes-below` and tests each override in `overrides-anchor?`, and `init-default-interfaces` asks `declares-default?`. Warm `Hello` starts are level with main (means of six interleaved pairs, 0.570 against 0.583 s, on fresh caches).
