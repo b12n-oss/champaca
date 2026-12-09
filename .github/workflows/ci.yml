@@ -275,9 +275,10 @@ jobs:
       - name: examples/hn
         if: matrix.platform == 'macos' && contains(format(',{0},', matrix.modes), ',libs,')
         run: jolt hn test
-      # the foreign calls Chez 10.4.1 misplaces, made for real: the battery's
-      # pinned jolt is a source build without jolt's Chez patches, so it
-      # refuses them, while the release binary setup-jolt put on PATH has them
+      # the foreign calls Chez 10.4.1 misplaces, each one required to be made
+      # (strict ForeignCheck), on the release binary setup-jolt put on PATH.
+      # The battery's pinned source build has jolt's Chez patches too since
+      # jolt 0.8.28, but its ForeignCheck row also passes when they're refused
       - name: foreign calls on jolt's release binary
         if: matrix.platform == 'macos'
         run: JOLT="$(command -v jolt)" jolt ffi:release
