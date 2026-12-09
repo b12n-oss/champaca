@@ -38,6 +38,19 @@
                         (n defined-changed) " changed, " (n defined-uncacheable) " of them uncacheable; "
                         (n cached-methods-dropped) " classes' cached methods dropped")))))))
 
+(def ^:private exit-saved
+  "Whether an exit has begun saving this run's generation."
+  (atom false))
+
+(defn- save-at-exit!
+  "Save this run's generation once, whichever way the process ends: main's
+  return, System.exit or a signal handled on another thread. A second exit
+  doesn't save beside the first. It ends the process, which a save in
+  progress survives as it survives a crash (written beside, then renamed)."
+  []
+  (when (compare-and-set! exit-saved false true)
+    (save-generation!)))
+
 (defn- on-signal-shutdown!
   "Registered with jolt, which runs it when SIGINT, SIGTERM or SIGHUP ends the
   process (and at any exit): Java's shutdown hooks run as HotSpot runs them
@@ -47,7 +60,7 @@
   and this does nothing."
   []
   (s/call "gil-enter!")
-  (try (when (true? (s/call "java-signal-shutdown!")) (save-generation!))
+  (try (when (true? (s/call "java-signal-shutdown!")) (save-at-exit!))
        (finally (s/call "gil-leave!"))))
 
 (defn- install-exit-saves!
@@ -56,7 +69,7 @@
   process there, past run's own save."
   []
   (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable on-signal-shutdown!))
-  (s/call "set-off-main-exit-hook!" (fn [] (save-generation!))))
+  (s/call "set-off-main-exit-hook!" save-at-exit!))
 
 (defn- launch!
   "Print the version when asked, then run the program as the command line
@@ -77,6 +90,8 @@
   version first; a nil cname runs nothing after it (-version)."
   [classpath cname args]
   (saves-generation!) ; save-generation! runs at exit below
+  ;; the process is Java's, so Java's Terminator takes TERM, INT and HUP
+  (swap! state assoc :launcher? true)
   (let [start (prof-start)
         status (init! classpath)
         _ (when (env "CHAMPACA_PROF") (prof-report "boot" start))]
@@ -86,7 +101,7 @@
             status (launch! cname args)]
         (when (env "CHAMPACA_PROF") (prof-report "run" start))
         (when (env "CHAMPACA_STATS") (stats))
-        (save-generation!)
+        (save-at-exit!)
         status)
       status)))
 

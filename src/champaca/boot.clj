@@ -101,9 +101,59 @@
     (s/call "set-runtime-arguments!" (str/join "\u0000" as)))
   (when @cf/preview-enabled (s/call "set-preview!" true)))
 
+(defn- signal-number
+  "jolt's number for a signal's name (USR2, without SIG), or -1 for a name
+  jolt doesn't know: the JDK's Signal.findSignal0."
+  [nm]
+  (try (.getNumber (sun.misc.Signal. nm))
+       (catch IllegalArgumentException _ -1)))
+
+(def ^:private java-signal-handler
+  "The one handler jolt holds for every signal a Java handler is registered
+  for: it hands the signal to the JDK's Signal.dispatch, on the thread jolt
+  starts for it."
+  (reify sun.misc.SignalHandler
+    (handle [_ sig]
+      ;; a Java exception arrives as a Scheme condition, which :default catches
+      (try (s/call "java-signal-dispatch!" (.getNumber sig))
+           (catch :default _
+             (binding [*out* *err*]
+               (println (str "champaca: SIG" (.getName sig) " reached no Java handler"))))))))
+
+(defn- signal-handle-jolt!
+  "Register a handler code with jolt's Signal/handle: 0 is SIG_DFL, 1 SIG_IGN
+  and 2 a Java handler. Answers the previous code, or -1 when jolt refuses
+  the signal. A handler jolt code registered itself reads as SIG_DFL, since
+  Java can't call it."
+  [nm code]
+  (try (let [h (case code
+                 0 sun.misc.SignalHandler/SIG_DFL
+                 1 sun.misc.SignalHandler/SIG_IGN
+                 java-signal-handler)
+             prev (sun.misc.Signal/handle (sun.misc.Signal. nm) h)]
+         (cond (identical? prev java-signal-handler) 2
+               (= "SIG_IGN" (str prev)) 1
+               :else 0))
+       (catch IllegalArgumentException _ -1)))
+
+(defn- signal-handle!
+  "The JDK's Signal.handle0: the previous handler code, or -1, which the JDK
+  turns into \"Signal already used by VM or OS\". Booted from jolt rather
+  than by champaca.main, the JDK's own registration of TERM, INT and HUP
+  (the Terminator, during boot) is refused, so they stay jolt's and ^C still
+  interrupts a REPL; the Terminator's failure is quiet. Java code that
+  registers one of them after boot asked for it, and gets it."
+  [nm code]
+  (if (and (not (:launcher? @state)) (not (contains? @state :boot-status))
+           (#{"HUP" "INT" "TERM"} nm))
+    -1
+    (signal-handle-jolt! nm code)))
+
 (defn- install-hooks!
   "The runtime's hooks into this namespace, after the launcher's state."
   []
+  (s/call "set-signal-hooks!" signal-number signal-handle!
+          (fn [nm] (sun.misc.Signal/raise (sun.misc.Signal. nm))))
   (s/call "set-define-class-hook!" (fn [& args] (timed :define #(apply define-class! args))))
   ;; whether jolt's Chez places stack arguments right (foreign.ss asks once,
   ;; when a foreign signature would otherwise be refused): true only when

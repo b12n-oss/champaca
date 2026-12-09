@@ -523,15 +523,24 @@
 
 ;; A java.lang.Thread for a Chez thread that calls in from jolt, named
 ;; jolt-<id> in main's group. Like the main thread at boot, currentThread
-;; answers it before its constructor has run.
+;; answers it before its constructor has run. A thread jolt started for a
+;; signal (java-signal-dispatch!, with signal-dispatcher? set) is HotSpot's
+;; "Signal Dispatcher" instead: a daemon of priority 9 in the system group,
+;; which the handler thread the JDK starts from it inherits.
+(define signal-dispatcher? (make-thread-parameter #f))
 (define (attach-jthread! s)
-  (let ([t (jnew "java/lang/Thread")])
+  (let ([t (jnew "java/lang/Thread")] [dispatcher (signal-dispatcher?)])
     (bind-jthread! s t)
     (set! current-jthread t)
     (eq-hashtable-set! jthread-states t s)
     ((method-proc "java/lang/Thread" "<init>(Ljava/lang/ThreadGroup;Ljava/lang/String;)V")
-     t main-group
-     (jstring (string-append "jolt-" (number->string (get-thread-id)))))
+     t (if dispatcher system-group main-group)
+     (jstring (if dispatcher
+                  "Signal Dispatcher"
+                  (string-append "jolt-" (number->string (get-thread-id))))))
+    (when dispatcher
+      ((method-proc "java/lang/Thread" "setDaemon(Z)V") t 1)
+      ((method-proc "java/lang/Thread" "setPriority(I)V") t 9))
     (note-native-thread! t)
     (thread-alive! t #t)))
 
@@ -839,12 +848,15 @@
 
 ;; main's ThreadGroup, which jolt's threads and DestroyJavaVM join: the main
 ;; thread's getThreadGroup() is null once it has ended
+;; and the system group above it, the Signal Dispatcher's
 (define main-group #f)
+(define system-group #f)
 (define (boot-threads!)
   (jinit "java/lang/ThreadGroup")
   (let ([system (jnew "java/lang/ThreadGroup")]
         [main (jnew "java/lang/ThreadGroup")])
     (set! main-group main)
+    (set! system-group system)
     ((method-proc "java/lang/ThreadGroup" "<init>()V") system)
     ((method-proc "java/lang/ThreadGroup" "<init>(Ljava/lang/ThreadGroup;Ljava/lang/String;)V")
      main system (jstring "main"))

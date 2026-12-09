@@ -135,7 +135,7 @@ The JDK's own `LauncherHelper` finds `main` as Java 25's launcher does (JEP 512)
 
 `System.out` and `System.err` go through the JDK's own `PrintStream` and encoder down to a native write. The process exits with the status a JVM would give: 0, the argument to `System.exit`, or 1 after an uncaught exception.
 
-A program that only ends on a signal, such as a server stopped with `kill` or Ctrl-C, runs its shutdown hooks on SIGTERM, SIGINT or SIGHUP and exits with 128 plus the signal, as on HotSpot (`test/signal`). The startup cache is saved then too, so the server's next start is warm. The same goes for a thread other than main calling `System.exit`, which ends the process from that thread, as ABCL's interpreter thread does (`test/exitsave`).
+A program that only ends on a signal, such as a server stopped with `kill` or Ctrl-C, runs its shutdown hooks on SIGTERM, SIGINT or SIGHUP and exits with 128 plus the signal, as on HotSpot (`test/signal`). The startup cache is saved then too, so the server's next start is warm. A program's own `sun.misc.Signal` handlers run too, each on a `SIG<NAME> handler` thread as on HotSpot, and a handler for TERM, INT or HUP replaces that shutdown (`test/java/SignalHandlerCheck.java`). The same goes for a thread other than main calling `System.exit`, which ends the process from that thread, as ABCL's interpreter thread does (`test/exitsave`).
 
 As with `java`, the main thread ends when `main` returns, and a thread that joins it wakes and sees it terminated. The process then waits for any non-daemon threads still running and runs the shutdown hooks (`test/java/MainExitCheck.java`). `test/mainsel`'s MainEndThrows and MainEndExit cover an uncaught exception and `System.exit`, after which main never ends.
 

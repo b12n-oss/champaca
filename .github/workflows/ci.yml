@@ -155,6 +155,15 @@ jobs:
       BATTERY_MODES: ${{ matrix.modes }}
     steps:
       - uses: actions/checkout@v7
+      # the test libraries' jars, which jolt libs:fetch puts in ~/.m2: from
+      # Maven Central only when test/libs/libs.edn changes. Fetched on every
+      # run, several runs at once drew HTTP 429 (2026-12-09, #279 twice).
+      - name: the test libraries' jars
+        if: contains(format(',{0},', matrix.modes), ',libs,')
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: test-libs-${{ runner.os }}-${{ hashFiles('test/libs/libs.edn') }}
 
       # Linux: the host's tasks (the image, the jars, docker) run on jolt's
       # release binary on x86_64 and on babashka on arm64, which jolt has no
@@ -163,7 +172,7 @@ jobs:
       - if: matrix.platform == 'amd64'
         uses: jlt-commons/setup-jolt@v1
         with:
-          version: "0.8.31"
+          version: "0.8.34"
       - name: install babashka
         if: matrix.platform == 'arm64'
         run: |
@@ -236,7 +245,7 @@ jobs:
       - if: matrix.platform == 'macos'
         uses: jlt-commons/setup-jolt@v1
         with:
-          version: "0.8.31"
+          version: "0.8.34"
       - name: restore the jolt build (macOS)
         if: matrix.platform == 'macos'
         id: jolt-macos
@@ -329,7 +338,7 @@ jobs:
           fetch-depth: 0
       - uses: jlt-commons/setup-jolt@v1
         with:
-          version: "0.8.31"
+          version: "0.8.34"
       # jolt-metrics and its Maven dependencies, so a run doesn't fetch them
       # from Maven Central each time: two runs on 2026-11-22 failed here when
       # Central answered HTTP 429

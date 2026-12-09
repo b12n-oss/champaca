@@ -40,9 +40,51 @@
 (defnative "jdk/internal/platform/CgroupMetrics.getTotalMemorySize0()J" () 0)
 (defnative "jdk/internal/platform/CgroupMetrics.getTotalSwapSize0()J" () 0)
 
-;; --- signals: none are supported, which Terminator.setup tolerates ------------
-(defnative "jdk/internal/misc/Signal.findSignal0(Ljava/lang/String;)I" (name) -1)
-(defnative "jdk/internal/misc/Signal.handle0(IJ)J" (sig handler) 0)
+;; --- signals, through jolt's sun.misc.Signal ------------------------------------
+;; champaca.boot sets the hooks. signal-number-hook takes a name (USR2, no
+;; SIG) and answers jolt's number for it or -1. signal-handle-hook takes a
+;; name and the JDK's handler code (0 SIG_DFL, 1 SIG_IGN, 2 a Java handler,
+;; which jolt's thread runs through java-signal-dispatch!) and answers the
+;; previous code, or -1 when jolt refuses the signal (QUIT, KILL, SEGV and
+;; the rest HotSpot keeps). signal-raise-hook sends one to the process. Java
+;; always finds a signal's number before it handles or raises it, so the
+;; names are known by number here.
+(define signal-number-hook #f)
+(define signal-handle-hook #f)
+(define signal-raise-hook #f)
+(define (set-signal-hooks! number handle raise)
+  (set! signal-number-hook number)
+  (set! signal-handle-hook handle)
+  (set! signal-raise-hook raise))
+(define signal-names (make-eqv-hashtable))
+(defnative "jdk/internal/misc/Signal.findSignal0(Ljava/lang/String;)I" (name)
+  (if signal-number-hook
+      (let* ([nm (jstring->scheme name)] [n (signal-number-hook nm)])
+        (when (fx>= n 0) (hashtable-set! signal-names n nm))
+        n)
+      -1))
+(defnative "jdk/internal/misc/Signal.handle0(IJ)J" (sig handler)
+  (let ([nm (hashtable-ref signal-names sig #f)])
+    (if (and nm signal-handle-hook (memv handler '(0 1 2)))
+        (signal-handle-hook nm handler)
+        -1)))
+(defnative "jdk/internal/misc/Signal.raise0(I)V" (sig)
+  (let ([nm (hashtable-ref signal-names sig #f)])
+    (when (and nm signal-raise-hook) (signal-raise-hook nm))))
+;; jolt's handler thread, on a signal a Java handler is registered for: it
+;; attaches as HotSpot's Signal Dispatcher, and the JDK's Signal.dispatch
+;; starts the "SIG<NAME> handler" thread from it
+(define (java-signal-dispatch! n)
+  ;; the attach runs Java after gil-enter! took the GIL; if it throws, give
+  ;; the GIL back rather than leave every Java thread waiting
+  (parameterize ([signal-dispatcher? #t])
+    (guard (e [#t (gil-leave!) (raise e)]) (gil-enter!)))
+  (dynamic-wind
+    void
+    (lambda ()
+      (jinit "jdk/internal/misc/Signal")
+      ((method-proc "jdk/internal/misc/Signal" "dispatch(I)V") n))
+    gil-leave!))
 
 ;; --- references -------------------------------------------------------------------
 ;; A WeakReference's or PhantomReference's referent (and a subclass's: a
