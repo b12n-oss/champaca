@@ -179,9 +179,10 @@
     "nn-at" (value ctx a)
     "int-rem" (list 'rem (value ctx a) (value ctx b))
     "int-div" (list 'unchecked-int (list 'quot (value ctx a) (value ctx b)))
-    "array-length" (list 'alength (value ctx a))
-    ;; jolt's aget answers nil for a nil array and its aset throws another
-    ;; class, where Java throws NullPointerException: non-null keeps Java's
+    ;; jolt's alength answers 0 and its aget nil for a nil array (jolt 0.8.32
+    ;; puns nil there), where Java throws NullPointerException: non-null
+    ;; keeps Java's
+    "array-length" (list 'alength (list 'non-null (value ctx a)))
     "array-ref" (list 'aget (list 'non-null (value ctx a)) (value ctx b))
     "array-set!" (list 'aset (list 'non-null (value ctx a)) (value ctx b) (value ctx c))
     ;; a store into a reference array: (array-store! cell array index value)
@@ -495,7 +496,7 @@
        "\n"
        "(defn non-null\n"
        "  \"x, or Java's exception when it is null. An array read or written goes\n"
-       "  through this: jolt's aget answers nil for a nil array.\"\n"
+       "  through this: jolt's alength answers 0 and its aget nil for a nil array.\"\n"
        "  [x]\n"
        "  (if (nil? x) (throw (NullPointerException.)) x))\n"
        "\n"

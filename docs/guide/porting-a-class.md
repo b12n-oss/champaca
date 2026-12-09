@@ -66,7 +66,7 @@ Champaca translates the method as it would any other, but in a plain form: no ca
 - a loop head called from one place is `loop`, and the jumps back to it are `recur`;
 - a join point or an exit is copied into each path that reaches it;
 - `int` arithmetic that wraps is `unchecked-add-int` and its relatives, division is `(unchecked-int (quot a b))`, and remainder is `rem`;
-- array access is `aget`, `aset` and `alength`, a read or write going through `non-null` (jolt's `aget` answers nil for a nil array where Java throws), and `new int[n]` is `(int-array n)`;
+- array access is `aget`, `aset` and `alength`, a read, write or length going through `non-null` (jolt's `aget` answers nil and its `alength` 0 for a nil array, where Java throws), and `new int[n]` is `(int-array n)`;
 - an element of a `char[]` is a char in jolt and its code in the method, so a read is `(int (aget a i))` and a write `(aset a i (char x))`, and `new String[n]` is `(make-array String n)`;
 - `new` with its constructor call is one constructor form, and an object made on the way to its arguments is bound before it;
 - a call of a JDK method goes through a rule, which names the jolt form that stands for it.
