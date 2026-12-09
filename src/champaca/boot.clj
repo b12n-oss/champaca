@@ -114,16 +114,16 @@
   starts for it."
   (reify sun.misc.SignalHandler
     (handle [_ sig]
+      ;; a Java exception arrives as a Scheme condition, which :default catches
       (try (s/call "java-signal-dispatch!" (.getNumber sig))
-           (catch Throwable e
+           (catch :default _
              (binding [*out* *err*]
-               (println (str "champaca: SIG" (.getName sig) " not dispatched: " (ex-message e)))))))))
+               (println (str "champaca: SIG" (.getName sig) " reached no Java handler"))))))))
 
-(defn- signal-handle!
-  "The JDK's Signal.handle0 over jolt's Signal/handle: code 0 is SIG_DFL, 1
-  SIG_IGN and 2 a Java handler. Answers the previous code, or -1 when jolt
-  refuses the signal, which the JDK turns into \"Signal already used by VM
-  or OS\". A handler jolt code registered itself reads as SIG_DFL, since
+(defn- signal-handle-jolt!
+  "Register a handler code with jolt's Signal/handle: 0 is SIG_DFL, 1 SIG_IGN
+  and 2 a Java handler. Answers the previous code, or -1 when jolt refuses
+  the signal. A handler jolt code registered itself reads as SIG_DFL, since
   Java can't call it."
   [nm code]
   (try (let [h (case code
@@ -135,6 +135,17 @@
                (= "SIG_IGN" (str prev)) 1
                :else 0))
        (catch IllegalArgumentException _ -1)))
+
+(defn- signal-handle!
+  "The JDK's Signal.handle0: the previous handler code, or -1, which the JDK
+  turns into \"Signal already used by VM or OS\". Booted from jolt rather
+  than by champaca.main, TERM, INT and HUP stay jolt's (^C still interrupts
+  a REPL), so Java's registrations for them are refused, as HotSpot refuses
+  them under -Xrs, and the Terminator's quietly fails."
+  [nm code]
+  (if (and (not (:launcher? @state)) (#{"HUP" "INT" "TERM"} nm))
+    -1
+    (signal-handle-jolt! nm code)))
 
 (defn- install-hooks!
   "The runtime's hooks into this namespace, after the launcher's state."

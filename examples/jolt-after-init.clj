@@ -29,3 +29,16 @@
   (is (= ["1.5" "0.1" "2.5" "class java.util.ArrayList" "java.lang.String" 2] (jolt-side)))
   (is (= before (jolt-side)))
   (is (= "1.5" (ldk/invoke-static "java.lang.Float" "toString" 1.5))))
+
+;; The JDK's Terminator registers TERM, INT and HUP at boot. Booted from jolt,
+;; those stay jolt's, so ^C still interrupts a REPL: jolt's handler table holds
+;; nothing for them, and a Java registration for one is refused as HotSpot
+;; refuses it under -Xrs.
+(deftest shutdown-signals-stay-jolts
+  (doseq [nm ["INT" "TERM" "HUP"]]
+    (is (= "SIG_DFL" (str (sun.misc.Signal/handle (sun.misc.Signal. nm) sun.misc.SignalHandler/SIG_DFL))) nm))
+  (is (= "java.lang.IllegalArgumentException: Signal already used by VM or OS: SIGINT"
+         (try (ldk/invoke-static "sun.misc.Signal" "handle" (ldk/construct "sun.misc.Signal" "INT")
+                                 (ldk/get-static "sun.misc.SignalHandler" "SIG_IGN"))
+              nil
+              (catch :default e (ex-message e))))))

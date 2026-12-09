@@ -75,7 +75,10 @@
 ;; attaches as HotSpot's Signal Dispatcher, and the JDK's Signal.dispatch
 ;; starts the "SIG<NAME> handler" thread from it
 (define (java-signal-dispatch! n)
-  (parameterize ([signal-dispatcher? #t]) (gil-enter!))
+  ;; the attach runs Java after gil-enter! took the GIL; if it throws, give
+  ;; the GIL back rather than leave every Java thread waiting
+  (parameterize ([signal-dispatcher? #t])
+    (guard (e [#t (gil-leave!) (raise e)]) (gil-enter!)))
   (dynamic-wind
     void
     (lambda ()
