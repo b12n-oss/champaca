@@ -1400,7 +1400,7 @@
                       (let [part (str f ".part")]
                         (fs/create-dirs (fs/parent f))
                         (try
-                          (shell "curl -fsSL --retry 2 --connect-timeout 15 --max-time 300 -o" part
+                          (shell "curl -fsSL --retry 6 --connect-timeout 15 --max-time 300 -o" part
                                  (str "https://repo1.maven.org/maven2/" (m2-path c)))
                           (let [got (sha1-hex part)]
                             (if (= got sha)
