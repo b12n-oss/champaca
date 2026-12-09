@@ -1274,13 +1274,13 @@
                 (shell "javac" "-d" "target/warm" "tools/warm/Warmup.java")
                 (println "warm: training the cache for" jolt)
                 (shell {:env env} jolt "-M" "-m" "champaca.main" "target/warm" "Warmup"))}
-  ffi:release {:doc "The foreign calls Chez 10.4.1 misplaces, on a jolt release binary that carries jolt's Chez patches ($JOLT, else jolt on PATH): its jolt.ffi/stack-args-correct? must answer true, and ForeignCheck must match HotSpot with -Dchampaca.ffi.strict=true, so each such call is made, not refused. A source build answers false (jolt ffi:release; CI's macOS lane runs it on the release setup-jolt installs)"
+  ffi:release {:doc "The foreign calls Chez 10.4.1 misplaces, on a jolt that carries jolt's Chez patches, a release binary or a source build of 0.8.28 or later ($JOLT, else jolt on PATH): its jolt.ffi/stack-args-correct? must answer true, and ForeignCheck must match HotSpot with -Dchampaca.ffi.strict=true, so each such call is made, not refused. An older source build answers false (jolt ffi:release; CI's macOS lane runs it on the release setup-jolt installs)"
                :task (let [jolt (or (System/getenv "JOLT") "jolt")
                            {:keys [out]} (shell {:out :string :dir (str (fs/temp-dir))} jolt "-e" "(require (quote [jolt.ffi :as ffi])) (println (ffi/stack-args-correct?))")
                            answer (str/trim out)]
                        (println "ffi:release:" jolt "answers stack-args-correct?" answer)
                        (when-not (= answer "true")
-                         (println "FAIL this jolt doesn't place stack arguments right; a release binary of 0.8.27 or later does")
+                         (println "FAIL this jolt doesn't place stack arguments right; a release binary of 0.8.27 or later does, as does a source build of 0.8.28 or later")
                          (System/exit 1))
                        (fs/create-dirs "target/ffi-release")
                        (shell "javac -nowarn -d target/ffi-release test/java/ForeignCheck.java")
