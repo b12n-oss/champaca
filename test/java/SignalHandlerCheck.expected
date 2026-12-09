@@ -1,0 +1,26 @@
+new Signal("FOO"): Unknown signal: FOO
+new Signal("SIGUSR1"): Unknown signal: SIGUSR1
+new Signal(""): Unknown signal: 
+new Signal(null): NullPointerException
+QUIT: Signal already used by VM or OS: SIGQUIT
+KILL: Signal already used by VM or OS: SIGKILL
+STOP: Signal already used by VM or OS: SIGSTOP
+SEGV: Signal already used by VM or OS: SIGSEGV
+BUS: Signal already used by VM or OS: SIGBUS
+FPE: Signal already used by VM or OS: SIGFPE
+ILL: Signal already used by VM or OS: SIGILL
+USR1 SIGUSR1 equals true hash matches true
+first USR1 handler replaced SIG_DFL
+a got SIGUSR1 (USR1) on "SIGUSR1 handler" daemon=true priority=9
+a got SIGUSR1 (USR1) on "SIGUSR1 handler" daemon=true priority=9
+second handler replaced a: true
+b got SIGUSR1 (USR1) on "SIGUSR1 handler" daemon=true priority=9
+SIG_IGN replaced b: true
+raise ignored USR1: Unhandled signal: SIGUSR1
+SIG_DFL replaced SIG_IGN
+WINCH handler replaced SIG_DFL
+w got SIGWINCH (WINCH) on "SIGWINCH handler" daemon=true priority=9
+TERM handler replaced a handler
+t got SIGTERM (TERM) on "SIGTERM handler" daemon=true priority=9
+put the shutdown back, replacing t: a handler
+still running after TERM

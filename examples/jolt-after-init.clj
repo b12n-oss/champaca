@@ -29,3 +29,17 @@
   (is (= ["1.5" "0.1" "2.5" "class java.util.ArrayList" "java.lang.String" 2] (jolt-side)))
   (is (= before (jolt-side)))
   (is (= "1.5" (ldk/invoke-static "java.lang.Float" "toString" 1.5))))
+
+;; The JDK's Terminator registers TERM, INT and HUP at boot. Booted from jolt,
+;; that registration is refused, so they stay jolt's and ^C still interrupts a
+;; REPL. Java code that registers one after boot asked for it, and gets it.
+(deftest shutdown-signals-stay-jolts
+  (doseq [nm ["INT" "TERM" "HUP"]]
+    (is (= "SIG_DFL" (str (sun.misc.Signal/handle (sun.misc.Signal. nm) sun.misc.SignalHandler/SIG_DFL))) nm))
+  (let [hup (ldk/construct "sun.misc.Signal" "HUP")
+        dfl (ldk/get-static "sun.misc.SignalHandler" "SIG_DFL")
+        ign (ldk/get-static "sun.misc.SignalHandler" "SIG_IGN")]
+    (is (identical? dfl (ldk/invoke-static "sun.misc.Signal" "handle" hup ign)))
+    (is (= "SIG_IGN" (str (sun.misc.Signal/handle (sun.misc.Signal. "HUP") sun.misc.SignalHandler/SIG_IGN)))
+        "jolt's table holds the Java registration")
+    (is (identical? ign (ldk/invoke-static "sun.misc.Signal" "handle" hup dfl)))))
