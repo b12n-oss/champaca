@@ -30,8 +30,8 @@
         ;; and ask again
         (and (<= bytes limit)
              (begin (full-collect) (<= (+ bytes (bytes-allocated)) limit))))))
-(define (array-fits? n)
-  (and (fx<= n max-array-length) (heap-room? n)))
+(define (array-fits? elem n)   ; a byte[] or boolean[] takes a byte an element
+  (and (fx<= n max-array-length) (heap-room? (if (byte-elem? elem) (fxquotient (fx+ n 7) 8) n))))
 (define (array-too-large n)
   (jthrow "java/lang/OutOfMemoryError"
           (if (> n max-array-length) "Requested array size exceeds VM limit" "Java heap space")))
@@ -39,13 +39,13 @@
 (define (jnewarray elem n default)
   (cond
     [(fx< n 0) (jthrow "java/lang/NegativeArraySizeException" (number->string n))]
-    [(and (fx>= n large-array-length) (not (array-fits? n))) (array-too-large n)]
+    [(and (fx>= n large-array-length) (not (array-fits? elem n))) (array-too-large n)]
     [else (make-jarr elem (if (byte-elem? elem) (make-bytevector n 0) (#3%make-vector n default)))]))
 ;; generated code's newarray and anewarray, with elem already interned
 (define (jnewarray-interned elem n default)
   (cond
     [(fx< n 0) (jthrow "java/lang/NegativeArraySizeException" (number->string n))]
-    [(and (fx>= n large-array-length) (not (array-fits? n))) (array-too-large n)]
+    [(and (fx>= n large-array-length) (not (array-fits? elem n))) (array-too-large n)]
     [else (make-jarr-record elem (if (byte-elem? elem) (make-bytevector n 0) (#3%make-vector n default)))]))
 
 (define (elem-default d)
