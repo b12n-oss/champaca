@@ -106,7 +106,7 @@
 ;; itself, passed as slow, so the exception, its message and its stack trace
 ;; are the JDK's own. The method is not overridden: a call through
 ;; CharSequence still runs the Java code.
-(define-syntax jstring-value-vec   ; the byte[]'s bytevector, the slot numbers looked up once
+(define-syntax jstring-value-bytes   ; the byte[]'s bytevector, the slot numbers looked up once
   (syntax-rules ()
     [(_ slots)
      (begin (when (#3%eq? string-value-slot #f) (string-slots!))
@@ -114,7 +114,7 @@
 (define-syntax jstring-char-at
   (syntax-rules ()
     [(_ s i slow)
-     (let* ([o s] [k i] [slots (jobj-slots o)] [v (jstring-value-vec slots)])
+     (let* ([o s] [k i] [slots (jobj-slots o)] [v (jstring-value-bytes slots)])
        (if (#3%eq? 0 (#3%vector-ref slots string-coder-slot))
            (if (and (#3%fx>= k 0) (#3%fx< k (#3%bytevector-length v)))
                (#3%bytevector-u8-ref v k)
@@ -126,12 +126,12 @@
 (define-syntax jstring-length
   (syntax-rules ()
     [(_ s slow)
-     (let* ([slots (jobj-slots s)] [v (jstring-value-vec slots)])
+     (let* ([slots (jobj-slots s)] [v (jstring-value-bytes slots)])
        (#3%fxsra (#3%bytevector-length v) (#3%vector-ref slots string-coder-slot)))]))
 (define-syntax jstring-empty?
   (syntax-rules ()
     [(_ s slow)
-     (let* ([slots (jobj-slots s)] [v (jstring-value-vec slots)])
+     (let* ([slots (jobj-slots s)] [v (jstring-value-bytes slots)])
        (if (#3%fx= 0 (#3%bytevector-length v)) 1 0))]))
 
 (define (jstring->scheme o)

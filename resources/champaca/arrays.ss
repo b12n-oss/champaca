@@ -59,18 +59,23 @@
   ;; below it, but those below are still checked for a negative length, so
   ;; new int[0][-1] throws too.
   (define (negative n) (jthrow "java/lang/NegativeArraySizeException" (number->string n)))
+  ;; a byte[] or boolean[] leaf weighs a byte an element, the rest a word
+  (define leaf-words
+    (if (byte-elem? (substring desc (length dims) (string-length desc)))
+        (lambda (n) (quotient (+ n 7) 8))
+        (lambda (n) n)))
   (let loop ([ds dims] [words 0])   ; words: the first array of each dimension so far
     (unless (null? ds)
-      (let ([n (car ds)])
+      (let* ([n (car ds)] [w (if (null? (cdr ds)) (leaf-words n) n)])
         (cond
           [(fx< n 0) (negative n)]
           [(fx> n max-array-length) (array-too-large n)]
-          [(and (fx>= n large-array-length) (not (heap-room? (+ words n)))) (array-too-large 0)]
+          [(and (fx>= n large-array-length) (not (heap-room? (+ words w)))) (array-too-large 0)]
           [(fx= n 0) (for-each (lambda (m) (when (fx< m 0) (negative m))) (cdr ds))]
           [else (loop (cdr ds) (+ words n))]))))
   ;; then every element of every array together, since each inner array
   ;; alone may be small
-  (let ([words (apply * dims)])
+  (let ([words (leaf-words (apply * dims))])
     (when (and (>= words large-array-length) (not (heap-room? words)))
       (array-too-large 0)))
   (jmultiarray* desc dims))

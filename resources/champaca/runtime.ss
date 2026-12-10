@@ -13,7 +13,7 @@
 ;;   null                         #f
 ;;   object                       jobj record: class + slot vector
 ;;                                (java.lang.String is a real jobj too: value byte[] + coder)
-;;   array                        jarr record: element descriptor + vector
+;;   array                        jarr record: element descriptor + bytevector (byte[], boolean[]) or vector
 
 ;; --- hooks into jolt ---------------------------------------------------------
 
@@ -441,18 +441,6 @@
 (define (fx<> a b) (not (fx= a b)))
 (define (i2b x) (fx- (fxlogxor (fxlogand x #xff) #x80) #x80))
 (define (i2s x) (fx- (fxlogxor (fxlogand x #xffff) #x8000) #x8000))
-;; copies between a Java byte[]'s vector and native memory, a byte at a
-;; time through Chez's unchecked foreign-ref and foreign-set! (#3%): the
-;; checked ones are procedure calls, measured 17 times slower, and every
-;; byte a file, socket or zlib stream moves crosses here (spike 72). The
-;; vector accesses stay checked.
-(define (native->vector! p poff v voff n)
-  (do ([i 0 (fx+ i 1)]) ((fx= i n))
-    (vector-set! v (fx+ voff i) (i2b (#3%foreign-ref 'unsigned-8 p (fx+ poff i))))))
-(define (vector->native! v voff p poff n)
-  (do ([i 0 (fx+ i 1)]) ((fx= i n))
-    (#3%foreign-set! 'unsigned-8 p (fx+ poff i) (fxlogand (vector-ref v (fx+ voff i)) #xff))))
-
 (define (jfcmp a b nan-result)
   (cond [(or (nan? a) (nan? b)) nan-result] [(fl< a b) -1] [(fl> a b) 1] [else 0]))
 ;; Java's % on doubles and floats is C's fmod (JLS 15.17.3; HotSpot calls it):
