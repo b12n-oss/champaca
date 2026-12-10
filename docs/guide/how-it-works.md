@@ -59,7 +59,7 @@ A few instructions are compiled specially. `invokedynamic` with `LambdaMetafacto
 
 ## Values
 
-The comment at the top of `resources/champaca/runtime.ss` has the full mapping. The `int`, `short`, `byte`, `char` and `boolean` types are fixnums, with booleans as 0 and 1 as in bytecode. A `long` is an exact integer wrapped to 64 bits, although inside a method a long that long operations pass between them is two fixnums, its 32-bit halves ([performance](performance.md#long-arithmetic)). `float` and `double` are flonums, and a float rounds through IEEE single precision. `null` is `#f`. An object is a record holding its class, a slot vector and its monitor once something locks it. An array is a record holding its element descriptor and a Scheme vector. A `java.lang.String` is an ordinary object with the JDK's own fields, a `byte[]` and a coder.
+The comment at the top of `resources/champaca/runtime.ss` has the full mapping. The `int`, `short`, `byte`, `char` and `boolean` types are fixnums, with booleans as 0 and 1 as in bytecode. A `long` is an exact integer wrapped to 64 bits, although inside a method a long that long operations pass between them is two fixnums, its 32-bit halves ([performance](performance.md#long-arithmetic)). `float` and `double` are flonums, and a float rounds through IEEE single precision. `null` is `#f`. An object is a record holding its class, a slot vector and its monitor once something locks it. An array is a record holding its element descriptor and its elements: a bytevector of signed bytes for a `byte[]` or a `boolean[]`, since `baload` and `bastore` serve both, and a Scheme vector for any other. A `java.lang.String` is an ordinary object with the JDK's own fields, a `byte[]` and a coder.
 
 ## Natives
 

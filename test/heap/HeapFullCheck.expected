@@ -3,3 +3,6 @@ round 2: Java heap space, after many arrays: true, a VirtualMachineError: true
 round 3: Java heap space, after many arrays: true, a VirtualMachineError: true
 local: java.lang.OutOfMemoryError: Java heap space
 after: 200000 9
+byte[120M]: 3
+byte[120][1M]: 4
+boolean[2][60M]: true

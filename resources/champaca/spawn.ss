@@ -53,15 +53,15 @@
 ;; a Java byte[] (possibly holding NULs) copied into fresh foreign memory, with
 ;; a NUL after it
 (define (jbytes->foreign a)
-  (let* ([v (jarr-vec a)] [n (vector-length v)] [p (foreign-alloc (fx+ n 1))])
-    (do ([i 0 (fx+ i 1)]) ((fx= i n)) (foreign-set! 'unsigned-8 p i (fxlogand (vector-ref v i) 255)))
+  (let* ([v (jarr-data a)] [n (bytevector-length v)] [p (foreign-alloc (fx+ n 1))])
+    (do ([i 0 (fx+ i 1)]) ((fx= i n)) (foreign-set! 'unsigned-8 p i (bytevector-u8-ref v i)))
     (foreign-set! 'unsigned-8 p n 0)
     p))
 ;; the bytes of a Java byte[] as a Scheme string, ProcessImpl's toCString
 ;; NUL dropped (paths are compared and joined, never decoded)
 (define (jbytes->latin1 a)
-  (let* ([v (jarr-vec a)] [n (let loop ([n (vector-length v)]) (if (and (fx> n 0) (fx= 0 (vector-ref v (fx- n 1)))) (loop (fx- n 1)) n))])
-    (list->string (let loop ([i 0]) (if (fx= i n) '() (cons (integer->char (fxlogand (vector-ref v i) 255)) (loop (fx+ i 1))))))))
+  (let* ([v (jarr-data a)] [n (let loop ([n (bytevector-length v)]) (if (and (fx> n 0) (fx= 0 (bytevector-u8-ref v (fx- n 1)))) (loop (fx- n 1)) n))])
+    (list->string (let loop ([i 0]) (if (fx= i n) '() (cons (integer->char (bytevector-u8-ref v i)) (loop (fx+ i 1))))))))
 (define (latin1->foreign s)
   (let* ([n (string-length s)] [p (foreign-alloc (fx+ n 1))])
     (do ([i 0 (fx+ i 1)]) ((fx= i n)) (foreign-set! 'unsigned-8 p i (char->integer (string-ref s i))))

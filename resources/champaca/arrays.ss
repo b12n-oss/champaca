@@ -10,7 +10,8 @@
 ;; error as Java's OutOfMemoryError. Access to an array's elements is in
 ;; support.ss, next to the macros generated code reads them through.
 
-;; An array is a vector of eight-byte words whatever its element type. A
+;; An array is a vector of eight-byte words, or for a byte[] or boolean[] a
+;; bytevector (objects.ss). A
 ;; length past HotSpot's limit (Integer.MAX_VALUE - 2), or a vector that
 ;; wouldn't fit in what the heap may still take, is OutOfMemoryError with
 ;; HotSpot's two messages. Without the check Chez asks the system for the
@@ -29,8 +30,8 @@
         ;; and ask again
         (and (<= bytes limit)
              (begin (full-collect) (<= (+ bytes (bytes-allocated)) limit))))))
-(define (array-fits? n)
-  (and (fx<= n max-array-length) (heap-room? n)))
+(define (array-fits? elem n)   ; a byte[] or boolean[] takes a byte an element
+  (and (fx<= n max-array-length) (heap-room? (if (byte-elem? elem) (fxquotient (fx+ n 7) 8) n))))
 (define (array-too-large n)
   (jthrow "java/lang/OutOfMemoryError"
           (if (> n max-array-length) "Requested array size exceeds VM limit" "Java heap space")))
@@ -38,14 +39,14 @@
 (define (jnewarray elem n default)
   (cond
     [(fx< n 0) (jthrow "java/lang/NegativeArraySizeException" (number->string n))]
-    [(and (fx>= n large-array-length) (not (array-fits? n))) (array-too-large n)]
-    [else (make-jarr elem (#3%make-vector n default))]))
+    [(and (fx>= n large-array-length) (not (array-fits? elem n))) (array-too-large n)]
+    [else (make-jarr elem (if (byte-elem? elem) (make-bytevector n 0) (#3%make-vector n default)))]))
 ;; generated code's newarray and anewarray, with elem already interned
 (define (jnewarray-interned elem n default)
   (cond
     [(fx< n 0) (jthrow "java/lang/NegativeArraySizeException" (number->string n))]
-    [(and (fx>= n large-array-length) (not (array-fits? n))) (array-too-large n)]
-    [else (make-jarr* elem (#3%make-vector n default))]))
+    [(and (fx>= n large-array-length) (not (array-fits? elem n))) (array-too-large n)]
+    [else (make-jarr-record elem (if (byte-elem? elem) (make-bytevector n 0) (#3%make-vector n default)))]))
 
 (define (elem-default d)
   (case (string-ref d 0) [(#\L #\[) #f] [(#\F #\D) 0.0] [else 0]))
@@ -58,18 +59,23 @@
   ;; below it, but those below are still checked for a negative length, so
   ;; new int[0][-1] throws too.
   (define (negative n) (jthrow "java/lang/NegativeArraySizeException" (number->string n)))
+  ;; a byte[] or boolean[] leaf weighs a byte an element, the rest a word
+  (define leaf-words
+    (if (byte-elem? (substring desc (length dims) (string-length desc)))
+        (lambda (n) (quotient (+ n 7) 8))
+        (lambda (n) n)))
   (let loop ([ds dims] [words 0])   ; words: the first array of each dimension so far
     (unless (null? ds)
-      (let ([n (car ds)])
+      (let* ([n (car ds)] [w (if (null? (cdr ds)) (leaf-words n) n)])
         (cond
           [(fx< n 0) (negative n)]
           [(fx> n max-array-length) (array-too-large n)]
-          [(and (fx>= n large-array-length) (not (heap-room? (+ words n)))) (array-too-large 0)]
+          [(and (fx>= n large-array-length) (not (heap-room? (+ words w)))) (array-too-large 0)]
           [(fx= n 0) (for-each (lambda (m) (when (fx< m 0) (negative m))) (cdr ds))]
           [else (loop (cdr ds) (+ words n))]))))
   ;; then every element of every array together, since each inner array
   ;; alone may be small
-  (let ([words (apply * dims)])
+  (let ([words (leaf-words (apply * dims))])
     (when (and (>= words large-array-length) (not (heap-room? words)))
       (array-too-large 0)))
   (jmultiarray* desc dims))
@@ -114,34 +120,23 @@
         (eq-hashtable-set! ooms-seen e o)
         o)))
 
-;; A Java byte[] and native memory, every file, socket and zlib byte's way in
-;; and out: the slice's bounds checked once, then four bytes a turn through
-;; unchecked accesses, a signed byte read as one (integer-8 is a Java byte,
-;; so no masking either way). runtime.ss's native->vector! and
-;; vector->native! check every element and convert each byte: 2.8 ns a byte
-;; against 1.2 here (measured 2026-11-15, a 64 KB buffer).
+;; A Java byte[] (its bytevector) and native memory, every file, socket and
+;; zlib byte's way in and out: the slice's bounds checked once, then four
+;; bytes a turn through unchecked accesses, then the rest a byte at a time.
 (define (jbytes-range! v voff n)
-  (unless (and (fx>= voff 0) (fx>= n 0) (fx<= (fx+ voff n) (vector-length v)))
+  (unless (and (fx>= voff 0) (fx>= n 0) (fx<= (fx+ voff n) (bytevector-length v)))
     (jthrow "java/lang/ArrayIndexOutOfBoundsException" #f)))
 (define (jbytes-from-native! p poff v voff n)
   (jbytes-range! v voff n)
   (let ([n4 (fxand n -4)])
     (do ([i 0 (fx+ i 4)]) ((fx= i n4))
-      (let ([j (fx+ voff i)] [q (fx+ poff i)])
-        (#3%vector-set! v j (#3%foreign-ref 'integer-8 p q))
-        (#3%vector-set! v (fx+ j 1) (#3%foreign-ref 'integer-8 p (fx+ q 1)))
-        (#3%vector-set! v (fx+ j 2) (#3%foreign-ref 'integer-8 p (fx+ q 2)))
-        (#3%vector-set! v (fx+ j 3) (#3%foreign-ref 'integer-8 p (fx+ q 3)))))
+      (#3%bytevector-u32-set! v (fx+ voff i) (#3%foreign-ref 'unsigned-32 p (fx+ poff i)) (native-endianness)))
     (do ([i n4 (fx+ i 1)]) ((fx= i n))
-      (#3%vector-set! v (fx+ voff i) (#3%foreign-ref 'integer-8 p (fx+ poff i))))))
+      (#3%bytevector-u8-set! v (fx+ voff i) (#3%foreign-ref 'unsigned-8 p (fx+ poff i))))))
 (define (jbytes-to-native! v voff p poff n)
   (jbytes-range! v voff n)
   (let ([n4 (fxand n -4)])
     (do ([i 0 (fx+ i 4)]) ((fx= i n4))
-      (let ([j (fx+ voff i)] [q (fx+ poff i)])
-        (#3%foreign-set! 'integer-8 p q (#3%vector-ref v j))
-        (#3%foreign-set! 'integer-8 p (fx+ q 1) (#3%vector-ref v (fx+ j 1)))
-        (#3%foreign-set! 'integer-8 p (fx+ q 2) (#3%vector-ref v (fx+ j 2)))
-        (#3%foreign-set! 'integer-8 p (fx+ q 3) (#3%vector-ref v (fx+ j 3)))))
+      (#3%foreign-set! 'unsigned-32 p (fx+ poff i) (#3%bytevector-u32-ref v (fx+ voff i) (native-endianness))))
     (do ([i n4 (fx+ i 1)]) ((fx= i n))
-      (#3%foreign-set! 'integer-8 p (fx+ poff i) (#3%vector-ref v (fx+ voff i))))))
+      (#3%foreign-set! 'unsigned-8 p (fx+ poff i) (#3%bytevector-u8-ref v (fx+ voff i))))))

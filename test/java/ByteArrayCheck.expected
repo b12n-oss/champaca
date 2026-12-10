@@ -1,0 +1,17 @@
+signed: 0 126 -123 3 94 300
+stores: -21 -1 48
+booleans: [false, false, false, true, false, false, false, false, false, true] 2 10
+clone: 0 42 true true
+overlap: [1, 2, 1, 2, 3, 4, 5, 8] [3, 4, 5, 6, 7, 6, 7, 8]
+arraycopy errors: java.lang.ArrayIndexOutOfBoundsException: arraycopy: last source index 301 out of bounds for byte[300] | java.lang.ArrayStoreException: arraycopy: type mismatch: can not copy byte[] into int[] | java.lang.ArrayStoreException: arraycopy: type mismatch: can not copy boolean[] into byte[] | java.lang.ArrayIndexOutOfBoundsException: Index 3 out of bounds for length 3 | java.lang.ArrayIndexOutOfBoundsException: Index -1 out of bounds for length 2
+fill: [-5, -5, 127, 127, -5, -5, -5, -5, -5] [true, false, true, true] java.lang.IllegalArgumentException: fromIndex(5) > toIndex(3)
+arrays: 506688282 38824391 -42 0 true [-18, -11, -4, 3, 10, 17, 24, 31, 38, 45, 0, 0, 0, 0, 0]
+reflection: 3 -9 100 -9 true false [B [Z java.lang.IllegalArgumentException: argument type mismatch | java.lang.ArrayIndexOutOfBoundsException: null
+buffers: -2 102030405060708 -300 233 -16777217 807060504030201 -11010 [-2, -1, -1, -1, 8, 7] NaN 5.447603722011605E-270
+float views: 1.5 -2.25 [63, -8, 0, 0]
+varhandles: true 7 cafebabe -3 [7, 0, 0, 0, -54, -2, -70, -66] true java.lang.UnsupportedOperationException: compareAndSet cafebabe
+segment: 11223344 -128 [0, 68, 51, 34, 17, 0, 0, -128] 17408
+streams: 33 -123456 héllo 中 true -9223372036854775808 -0.0
+charsets: 23 true [99, 97, 102, -23] café hé Q2Fmw6kg5Lit5paHIPCfmIAgcGxhaW4= héllo
+checksums: e128e168 2a0606f8
+strings: 7 -241802796 2 -1 1

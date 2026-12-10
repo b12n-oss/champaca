@@ -80,21 +80,23 @@
 ;; comes out right either way. Unchecked (#3%): at jolt's optimize level the
 ;; element-by-element loop this replaced cost 2.7 ns an element.
 (define (arraycopy-move! sv sp dv dp n)
-  (#3%vector-copy! sv sp dv dp n))
+  (if (bytevector? sv)
+      (#3%bytevector-copy! sv sp dv dp n)   ; overlap handled as for vectors
+      (#3%vector-copy! sv sp dv dp n)))
 
 ;; the common case first: two arrays of one (interned) element type and
 ;; indexes in range need none of the checks below
 (defnative "java/lang/System.arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V" (src sp dst dp n)
   (if (and (jarr? src) (jarr? dst) (eq? (jarr-elem src) (jarr-elem dst))
            (fx>= sp 0) (fx>= dp 0) (fx>= n 0)
-           (fx<= (fx+ sp n) (vector-length (jarr-vec src))) (fx<= (fx+ dp n) (vector-length (jarr-vec dst))))
-      (arraycopy-move! (jarr-vec src) sp (jarr-vec dst) dp n)
+           (fx<= (fx+ sp n) (jdata-length (jarr-data src))) (fx<= (fx+ dp n) (jdata-length (jarr-data dst))))
+      (arraycopy-move! (jarr-data src) sp (jarr-data dst) dp n)
       (arraycopy-checked src sp dst dp n)))
 
 (define (arraycopy-checked src sp dst dp n)
   (let ([src (nn src)] [dst (nn dst)])
     (arraycopy-arrays! src dst)
-    (let* ([se (jarr-elem src)] [de (jarr-elem dst)] [sv (jarr-vec src)] [dv (jarr-vec dst)]
+    (let* ([se (jarr-elem src)] [de (jarr-elem dst)] [sv (jarr-data src)] [dv (jarr-data dst)]
            [sname (arraycopy-type-name se)])
       (unless (if (prim-desc? se) (string=? se de) (not (prim-desc? de)))
         (arraycopy-fail "java/lang/ArrayStoreException"
@@ -116,15 +118,15 @@
 
 (define (arraycopy-bounds-fail msg) (arraycopy-fail "java/lang/ArrayIndexOutOfBoundsException" msg))
 (define (arraycopy-out-of e v)
-  (string-append " out of bounds for " (arraycopy-type-name e) "[" (number->string (vector-length v)) "]"))
+  (string-append " out of bounds for " (arraycopy-type-name e) "[" (number->string (jdata-length v)) "]"))
 ;; the indexes and length, checked in HotSpot's order
 (define (arraycopy-bounds! se sv sp de dv dp n)
   (cond [(fx< sp 0) (arraycopy-bounds-fail (string-append "source index " (number->string sp) (arraycopy-out-of se sv)))]
         [(fx< dp 0) (arraycopy-bounds-fail (string-append "destination index " (number->string dp) (arraycopy-out-of de dv)))]
         [(fx< n 0) (arraycopy-bounds-fail (string-append "length " (number->string n) " is negative"))]
-        [(fx> (fx+ sp n) (vector-length sv))
+        [(fx> (fx+ sp n) (jdata-length sv))
          (arraycopy-bounds-fail (string-append "last source index " (number->string (fx+ sp n)) (arraycopy-out-of se sv)))]
-        [(fx> (fx+ dp n) (vector-length dv))
+        [(fx> (fx+ dp n) (jdata-length dv))
          (arraycopy-bounds-fail (string-append "last destination index " (number->string (fx+ dp n)) (arraycopy-out-of de dv)))]))
 
 ;; whether every element of an se array fits a de array, so the copy needs

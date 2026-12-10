@@ -5,7 +5,8 @@ import java.util.List;
  *  program catches and goes on from, more than once. bb test runs this with
  *  a small heap (JOLT_MAX_HEAP), and HotSpot's output was recorded with
  *  -Xmx256m. Each array is under the size at which champaca checks a
- *  request before making it, so the error comes from the collector. */
+ *  request before making it, so the error comes from the collector. The
+ *  byte and boolean arrays at the end are over it and must fit. */
 public class HeapFullCheck {
     static List<long[]> kept = new ArrayList<>();
 
@@ -39,5 +40,18 @@ public class HeapFullCheck {
         long[] a = new long[200000];
         a[a.length - 1] = 9;
         System.out.println("after: " + a.length + " " + a[a.length - 1]);
+        // a byte array is a byte an element, so 120 MB of them fits a heap
+        // that 120 M eight-byte elements wouldn't
+        byte[] big = new byte[120_000_000];
+        big[big.length - 1] = 3;
+        System.out.println("byte[120M]: " + big[big.length - 1]);
+        big = null;
+        byte[][] rows = new byte[120][1 << 20];
+        rows[119][rows[119].length - 1] = 4;
+        System.out.println("byte[120][1M]: " + rows[119][(1 << 20) - 1]);
+        rows = null;
+        boolean[][] flags = new boolean[2][60_000_000];
+        flags[1][59_999_999] = true;
+        System.out.println("boolean[2][60M]: " + flags[1][59_999_999]);
     }
 }

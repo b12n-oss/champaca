@@ -505,6 +505,13 @@ program may notice, and changes to the tasks.
 
 ### Performance
 
+- A `byte[]` or `boolean[]` keeps its elements in a bytevector, a byte each,
+  where every array was a vector of eight-byte words. String comparison,
+  concatenation and copies use Chez's bytevector operations: `String.equals`
+  on 95 characters takes 22 ns instead of 83, a 4 KB `Arrays.copyOfRange`
+  365 instead of 4670, and a warm PetClinic starts about 1.5 s sooner. A
+  large `byte[]` is checked against the heap's limit at its real size.
+  (`ByteArrayCheck`)
 - `String.compareTo`, `Arrays.equals` and `mismatch` over primitive arrays,
   `MemorySegment` and `ByteBuffer` mismatch, and `String.indexOf(String)`
   run as Scheme loops, as HotSpot intrinsifies them: `compareTo` on 95

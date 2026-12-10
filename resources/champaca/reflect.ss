@@ -1082,19 +1082,19 @@
     (if (prim-desc? (jarr-elem a)) a
         (jthrow "java/lang/IllegalArgumentException" "Argument is not an array of primitive type"))))
 (define (reflect-index a i)
-  (unless (and (fx>= i 0) (fx< i (vector-length (jarr-vec a))))
+  (unless (and (fx>= i 0) (fx< i (jarr-length a)))
     (jthrow "java/lang/ArrayIndexOutOfBoundsException" #f)))
 (define (reflect-type-mismatch) (jthrow "java/lang/IllegalArgumentException" "argument type mismatch"))
 ;; x has primitive type `from`
 (define (reflect-prim-set! a i from x)
   (let ([e (jarr-elem a)])
     (unless (prim-convertible? from e) (reflect-type-mismatch))
-    (vector-set! (jarr-vec a) i (widen from e x))))
+    (jarr-set! a i (widen from e x))))
 
 (defnative "java/lang/reflect/Array.get(Ljava/lang/Object;I)Ljava/lang/Object;" (a i)
   (let* ([a (reflect-array a)] [e (jarr-elem a)])
     (reflect-index a i)
-    (let ([v (vector-ref (jarr-vec a) i)]) (if (prim-desc? e) (refl-box e v) v))))
+    (let ([v (jarr-ref a i)]) (if (prim-desc? e) (refl-box e v) v))))
 
 (defnative "java/lang/reflect/Array.set(Ljava/lang/Object;ILjava/lang/Object;)V" (a i v)
   (let* ([a (reflect-array a)] [e (jarr-elem a)])
@@ -1120,7 +1120,7 @@
          (let* ([a (reflect-prim-array a)] [e (jarr-elem a)])
            (reflect-index a i)
            (unless (prim-convertible? e t) (reflect-type-mismatch))
-           (widen e t (vector-ref (jarr-vec a) i)))))
+           (widen e t (jarr-ref a i)))))
      (define-native! (string-append "java/lang/reflect/Array.set" name "(Ljava/lang/Object;I" t ")V")
        (lambda (a i x)
          (let ([a (reflect-prim-array a)])

@@ -21,12 +21,9 @@
 ;; fds 1 and 2 go through Chez's ports, which jolt's own output shares, so
 ;; the two interleave in order. FileOutputStream's natives are in files.ss.
 (define (console-write-bytes fd bytes off len)
-  (let ([port (if (eqv? fd 2) stderr-bin stdout-bin)]
-        [v (jarr-vec bytes)]
-        [bv (make-bytevector len)])
-    (do ([i 0 (fx+ i 1)]) ((fx= i len)) (bytevector-u8-set! bv i (fxlogand (vector-ref v (fx+ off i)) #xff)))
+  (let ([port (if (eqv? fd 2) stderr-bin stdout-bin)])
     (flush-output-port (current-output-port))
-    (put-bytevector port bv)
+    (put-bytevector port (jarr-data bytes) off len)
     (flush-output-port port)))
 (define (console-write-byte fd b)
   (let ([port (if (eqv? fd 2) stderr-bin stdout-bin)])
@@ -215,40 +212,44 @@
           h
           (loop (#3%fx+ i 1)
                 (hash-step h (if mask (#3%fxlogand (#3%vector-ref v i) mask) (#3%vector-ref v i))))))))
+;; a byte[]'s or boolean[]'s bytes, unsigned or signed
+(define (bytes-hash v from len init unsigned?)
+  (let ([end (fx+ from len)])
+    (check-hash-range! from end (bytevector-length v))
+    (if unsigned?
+        (let loop ([i from] [h init])
+          (if (#3%fx>= i end) h (loop (#3%fx+ i 1) (hash-step h (#3%bytevector-u8-ref v i)))))
+        (let loop ([i from] [h init])
+          (if (#3%fx>= i end) h (loop (#3%fx+ i 1) (hash-step h (#3%bytevector-s8-ref v i))))))))
 (define-override! "jdk/internal/util/ArraysSupport.vectorizedHashCode(Ljava/lang/Object;IIII)I"
   (lambda (a from len init basic)
-    (let ([v (jarr-vec (nn a))] [et (string-ref (jarr-elem a) 0)])
+    (let ([v (jarr-data (nn a))])
       (case basic
-        [(4) (vector-hash v from len init #xff)]            ; T_BOOLEAN: unsigned bytes (Latin-1 strings)
-        [(5) (if (char=? et #\B)                            ; T_CHAR: UTF-16 units of a byte[], or a char[]
+        [(4) (if (bytevector? v)                            ; T_BOOLEAN: unsigned bytes (Latin-1 strings)
+                 (bytes-hash v from len init #t)
+                 (vector-hash v from len init #xff))]
+        [(5) (if (bytevector? v)                            ; T_CHAR: UTF-16 units of a byte[], or a char[]
                  (let ([end (fx+ from len)])
                    ;; in chars; the index named is the byte the JDK's getChar reads first
-                   (check-hash-range! (fx* 2 from) (fx* 2 end) (vector-length v))
+                   (check-hash-range! (fx* 2 from) (fx* 2 end) (bytevector-length v))
                    (let loop ([i from] [h init])
                      (if (#3%fx>= i end)
                          h
-                         (loop (#3%fx+ i 1)
-                               (hash-step h (#3%fxlogor (#3%fxlogand (#3%vector-ref v (#3%fx* 2 i)) #xff)
-                                                        (#3%fxsll (#3%fxlogand (#3%vector-ref v (#3%fx+ (#3%fx* 2 i) 1)) #xff) 8)))))))
+                         (loop (#3%fx+ i 1) (hash-step h (#3%bytevector-u16-native-ref v (#3%fx* 2 i)))))))
                  (vector-hash v from len init #f))]
-        [(8 9 10) (vector-hash v from len init #f)]         ; T_BYTE, T_SHORT, T_INT: signed, as stored
+        [(8) (if (bytevector? v) (bytes-hash v from len init #f) (vector-hash v from len init #f))]   ; T_BYTE: signed
+        [(9 10) (vector-hash v from len init #f)]           ; T_SHORT, T_INT: signed, as stored
         [else (jthrow "java/lang/IllegalArgumentException" (string-append "unrecognized basic type: " (number->string basic)))]))))
 (define-override! "java/lang/StringLatin1.equals([B[B)Z"
   (lambda (value other)
-    (let* ([v (jarr-vec (nn value))] [o (jarr-vec (nn other))] [n (vector-length v)])
-      (if (fx= n (vector-length o))
-          (let loop ([i 0])   ; both lengths are n
-            (cond [(#3%fx= i n) 1]
-                  [(#3%eq? (#3%vector-ref v i) (#3%vector-ref o i)) (loop (#3%fx+ i 1))]
-                  [else 0]))
-          0))))
+    (if (bytevector=? (jarr-data (nn value)) (jarr-data (nn other))) 1 0)))
 (define-override! "java/lang/StringLatin1.indexOfChar([BIII)I"
   (lambda (value ch from max)
-    (let ([v (jarr-vec (nn value))] [c (i2b ch)])   ; (byte) ch, as the JDK compares
-      (when (fx< from max) (check-hash-range! from max (vector-length v)))
+    (let ([v (jarr-data (nn value))] [c (fxlogand ch #xff)])   ; (byte) ch, as the JDK compares
+      (when (fx< from max) (check-hash-range! from max (bytevector-length v)))
       (let loop ([i from])   ; inside the range just checked
         (cond [(#3%fx>= i max) -1]
-              [(#3%eq? (#3%vector-ref v i) c) i]
+              [(#3%fx= (#3%bytevector-u8-ref v i) c) i]
               [else (loop (#3%fx+ i 1))])))))
 ;; behind String.indexOf(String) and indexOf(String, int): the first byte of
 ;; str found in value[from, count - scount], then the rest compared. The
@@ -256,18 +257,18 @@
 ;; left, as the Java loop reads it, and an empty str never matches there.
 (define-override! "java/lang/StringLatin1.indexOf([BI[BII)I"
   (lambda (value count str scount from)
-    (let* ([v (jarr-vec (nn value))] [s (jarr-vec (nn str))] [mx (fx- count scount)])
-      (check-hash-range! 0 1 (vector-length s))
+    (let* ([v (jarr-data (nn value))] [s (jarr-data (nn str))] [mx (fx- count scount)])
+      (check-hash-range! 0 1 (bytevector-length s))
       (when (fx<= from mx)
-        (check-hash-range! from count (vector-length v))
-        (check-hash-range! 0 scount (vector-length s)))
-      (let ([first (#3%vector-ref s 0)])
+        (check-hash-range! from count (bytevector-length v))
+        (check-hash-range! 0 scount (bytevector-length s)))
+      (let ([first (#3%bytevector-u8-ref s 0)])
         (let scan ([i from])
           (cond [(or (fx< scount 1) (#3%fx> i mx)) -1]
-                [(and (#3%eq? (#3%vector-ref v i) first)
+                [(and (#3%fx= (#3%bytevector-u8-ref v i) first)
                       (let rest ([j (#3%fx+ i 1)] [k 1])
                         (or (#3%fx>= k scount)
-                            (and (#3%eq? (#3%vector-ref v j) (#3%vector-ref s k))
+                            (and (#3%fx= (#3%bytevector-u8-ref v j) (#3%bytevector-u8-ref s k))
                                  (rest (#3%fx+ j 1) (#3%fx+ k 1))))))
                  i]
                 [else (scan (#3%fx+ i 1))]))))))
@@ -365,22 +366,22 @@
 (define (crc32-byte c b)
   (fxlogxor (vector-ref crc32-table (fxlogand (fxlogxor c b) #xff)) (fxsrl c 8)))
 (define (crc32-bytes crc bytes off len)
-  (let ([v (jarr-vec bytes)])
+  (let ([v (jarr-data bytes)])
     (let loop ([i 0] [c (fxlogxor (fxlogand crc #xffffffff) #xffffffff)])
       (if (fx= i len)
           (i32 (fxlogxor c #xffffffff))
-          (loop (fx+ i 1) (crc32-byte c (fxlogand (vector-ref v (fx+ off i)) #xff)))))))
+          (loop (fx+ i 1) (crc32-byte c (bytevector-u8-ref v (fx+ off i))))))))
 (defnative "java/util/zip/CRC32.update(II)I" (crc b)
   (i32 (fxlogxor (crc32-byte (fxlogxor (fxlogand crc #xffffffff) #xffffffff) (fxlogand b #xff)) #xffffffff)))
 (defnative "java/util/zip/CRC32.updateBytes0(I[BII)I" (crc bytes off len) (crc32-bytes crc bytes off len))
 
 ;; Adler-32: two sums mod 65521, b in the high half; adler is a Java int.
 (define (adler32-bytes adler bytes off len)
-  (let ([v (jarr-vec bytes)])
+  (let ([v (jarr-data bytes)])
     (let loop ([i 0] [a (fxlogand adler #xffff)] [b (fxlogand (fxsrl (fxlogand adler #xffffffff) 16) #xffff)])
       (if (fx= i len)
           (i32 (fxlogor (fxsll b 16) a))
-          (let ([a (fxmodulo (fx+ a (fxlogand (vector-ref v (fx+ off i)) #xff)) 65521)])
+          (let ([a (fxmodulo (fx+ a (bytevector-u8-ref v (fx+ off i))) 65521)])
             (loop (fx+ i 1) a (fxmodulo (fx+ b a) 65521)))))))
 (defnative "java/util/zip/Adler32.update(II)I" (adler b)
   (adler32-bytes adler (make-jarr "B" (vector b)) 0 1))

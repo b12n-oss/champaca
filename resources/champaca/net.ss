@@ -94,7 +94,7 @@
 
 ;; --- addresses -----------------------------------------------------------------------
 ;; a Java byte[] as a list of unsigned bytes, null as #f
-(define (jbytes-list a) (and a (map (lambda (b) (fxlogand b 255)) (vector->list (jarr-vec a)))))
+(define (jbytes-list a) (and a (bytevector->u8-list (jarr-data a))))
 (define (ia-holder ia) (jslot (nn ia) (jfield-index "java/net/InetAddress" "holder")))
 (define (ia-family ia) (jslot (ia-holder ia) (jfield-index "java/net/InetAddress$InetAddressHolder" "family")))
 (define (ia-v4-raw ia) (fxlogand (jslot (ia-holder ia) (jfield-index "java/net/InetAddress$InetAddressHolder" "address")) #xffffffff))
@@ -106,7 +106,7 @@
 (define (holder6-field name) (jfield-index "java/net/Inet6Address$Inet6AddressHolder" name))
 ;; an Inet6Address's 16 bytes as a list, and its scope id (0 when none)
 (define (ia-ipv6-bytes ia)
-  (map (lambda (b) (fxlogand b 255)) (vector->list (jarr-vec (jslot (ia-holder6 ia) (holder6-field "ipaddress"))))))
+  (bytevector->u8-list (jarr-data (jslot (ia-holder6 ia) (holder6-field "ipaddress")))))
 (define (ia-scope ia) (jslot (ia-holder6 ia) (holder6-field "scope_id")))
 (define (inet4 host ip)   ; host a jstring or #f
   (jinit "java/net/Inet4Address")
@@ -760,8 +760,8 @@
     (when (null? ips) (jthrow "java/net/UnknownHostException" h))
     (make-jarr "Ljava/net/InetAddress;" (list->vector (map (lambda (ip) (inet4 host ip)) ips)))))
 (defnative "java/net/Inet4AddressImpl.getHostByAddr([B)Ljava/lang/String;" (this addr)
-  (let* ([v (jarr-vec addr)]
-         [ip (let loop ([i 0] [acc 0]) (if (fx= i 4) acc (loop (fx+ i 1) (fxlogor (fxsll acc 8) (fxlogand (vector-ref v i) 255)))))]
+  (let* ([v (jarr-data addr)]
+         [ip (let loop ([i 0] [acc 0]) (if (fx= i 4) acc (loop (fx+ i 1) (fxlogor (fxsll acc 8) (bytevector-u8-ref v i)))))]
          [sa (foreign-alloc sockaddr-size)] [buf (foreign-alloc 1025)])
     (sockaddr-in! sa ip 0)
     (let ([r (gil-released (lambda () (libc-getnameinfo sa sockaddr-size buf 1025 0 0 (net-const 'NI_NAMEREQD))))])
@@ -791,7 +791,7 @@
     (when (null? ordered) (jthrow "java/net/UnknownHostException" h))
     (make-jarr "Ljava/net/InetAddress;" (list->vector (map (lambda (a) (address->inet host a)) ordered)))))
 (defnative "java/net/Inet6AddressImpl.getHostByAddr([B)Ljava/lang/String;" (this addr)
-  (let* ([bs (map (lambda (b) (fxlogand b 255)) (vector->list (jarr-vec addr)))]
+  (let* ([bs (bytevector->u8-list (jarr-data addr))]
          [v4 (fx= (length bs) 4)]
          [sa (foreign-alloc sockaddr6-size)] [buf (foreign-alloc 1025)])
     (if v4 (sockaddr-in! sa (bytes->ip4 bs) 0) (sockaddr-in6! sa bs 0 0))
