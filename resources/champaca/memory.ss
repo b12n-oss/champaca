@@ -99,6 +99,36 @@
              (do ([k 0 (+ k 1)]) ((= k st))
                (set-byte! o (+ b k) (logand (ash v (* -8 k)) #xff))))))]))
 
+;; ArraysSupport.vectorizedMismatch, behind Arrays.equals and mismatch over
+;; primitive arrays, String.compareTo and MemorySegment.mismatch. The JDK
+;; reads it a long at a time, which here is eight bytes put together one by
+;; one. Two arrays of the element size the scale names compare element by
+;; element; anything else (off-heap memory, a view of another width) goes
+;; through unsafe-get an element at a time. The result is the first
+;; mismatching index, or ~0 for none, as the JDK's contract allows: no tail
+;; is left for the caller to check.
+(define (array-of-scale? o off log2)
+  (and (jarr? o) (fx= (type-size (elem-type o)) (fxsll 1 log2))
+       (fxzero? (fxand (fx- off array-base) (fx- (fxsll 1 log2) 1)))))
+(define-override! "jdk/internal/util/ArraysSupport.vectorizedMismatch(Ljava/lang/Object;JLjava/lang/Object;JII)I"
+  (lambda (a aoff b boff n log2)
+    (if (and (array-of-scale? a aoff log2) (array-of-scale? b boff log2))
+        (let* ([av (jarr-vec a)] [bv (jarr-vec b)]
+               [ai (fxsra (fx- aoff array-base) log2)] [bi (fxsra (fx- boff array-base) log2)])
+          (check-hash-range! ai (fx+ ai n) (vector-length av))
+          (check-hash-range! bi (fx+ bi n) (vector-length bv))
+          ;; eqv?: a float or double element is a flonum, and eqv? tells
+          ;; 0.0 from -0.0 as their bits do
+          (let loop ([i 0])
+            (cond [(#3%fx>= i n) -1]
+                  [(#3%eqv? (#3%vector-ref av (#3%fx+ ai i)) (#3%vector-ref bv (#3%fx+ bi i))) (loop (#3%fx+ i 1))]
+                  [else i])))
+        (let ([t (case log2 [(0) "B"] [(1) "S"] [(2) "I"] [else "J"])] [w (fxsll 1 log2)])
+          (let loop ([i 0])
+            (cond [(fx>= i n) -1]
+                  [(eqv? (unsafe-get a (+ aoff (* i w)) t) (unsafe-get b (+ boff (* i w)) t)) (loop (fx+ i 1))]
+                  [else i]))))))
+
 ;; --- scoped memory access and closing a shared arena ------------------------------
 ;; HotSpot closes a shared session with a handshake: a thread inside one of
 ;; ScopedMemoryAccess's @Scoped methods on that session gets the
