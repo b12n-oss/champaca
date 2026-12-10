@@ -250,6 +250,27 @@
         (cond [(#3%fx>= i max) -1]
               [(#3%eq? (#3%vector-ref v i) c) i]
               [else (loop (#3%fx+ i 1))])))))
+;; behind String.indexOf(String) and indexOf(String, int): the first byte of
+;; str found in value[from, count - scount], then the rest compared. The
+;; reads are checked once, as above. str[0] is read even when no position is
+;; left, as the Java loop reads it, and an empty str never matches there.
+(define-override! "java/lang/StringLatin1.indexOf([BI[BII)I"
+  (lambda (value count str scount from)
+    (let* ([v (jarr-vec (nn value))] [s (jarr-vec (nn str))] [mx (fx- count scount)])
+      (check-hash-range! 0 1 (vector-length s))
+      (when (fx<= from mx)
+        (check-hash-range! from count (vector-length v))
+        (check-hash-range! 0 scount (vector-length s)))
+      (let ([first (#3%vector-ref s 0)])
+        (let scan ([i from])
+          (cond [(or (fx< scount 1) (#3%fx> i mx)) -1]
+                [(and (#3%eq? (#3%vector-ref v i) first)
+                      (let rest ([j (#3%fx+ i 1)] [k 1])
+                        (or (#3%fx>= k scount)
+                            (and (#3%eq? (#3%vector-ref v j) (#3%vector-ref s k))
+                                 (rest (#3%fx+ j 1) (#3%fx+ k 1))))))
+                 i]
+                [else (scan (#3%fx+ i 1))]))))))
 
 ;; --- java.io.UnixFileSystem: the read-only queries --------------------------------
 ;; Answered with Chez's own file procedures. Changes, access checks and
