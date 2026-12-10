@@ -110,18 +110,21 @@
 ;; array can't hold goes to the method, so its exception and its frames are
 ;; the JDK's (Arrays.rangeCheck's messages).
 (define (jarray-fill-span! v from to x)
-  (let loop ([i from]) (when (#3%fx< i to) (#3%vector-set! v i x) (loop (#3%fx+ i 1)))))
+  (if (bytevector? v)
+      (let loop ([i from]) (when (#3%fx< i to) (#3%bytevector-s8-set! v i x) (loop (#3%fx+ i 1))))
+      (let loop ([i from]) (when (#3%fx< i to) (#3%vector-set! v i x) (loop (#3%fx+ i 1))))))
+(define (jdata-fill! v x) (if (bytevector? v) (bytevector-fill! v x) (#3%vector-fill! v x)))
 (define-syntax jarray-range-ok?
   (syntax-rules ()
-    [(_ a from to) (and (#3%fx<= 0 from) (#3%fx<= from to) (#3%fx<= to (#3%vector-length (jarr-vec a))))]))
+    [(_ a from to) (and (#3%fx<= 0 from) (#3%fx<= from to) (#3%fx<= to (jdata-length (jarr-data a))))]))
 (define-syntax jarray-fill            ; a value, method
   (syntax-rules ()
-    [(_ a v slow) (let ([x a] [y v]) (if (jarr? x) (#3%vector-fill! (jarr-vec x) y) (slow x y)))]))
+    [(_ a v slow) (let ([x a] [y v]) (if (jarr? x) (jdata-fill! (jarr-data x) y) (slow x y)))]))
 (define-syntax jarray-fill-range      ; a from to value, method
   (syntax-rules ()
     [(_ a f t v slow)
      (let ([x a] [from f] [to t] [y v])
-       (if (and (jarr? x) (jarray-range-ok? x from to)) (jarray-fill-span! (jarr-vec x) from to y) (slow x from to y)))]))
+       (if (and (jarr? x) (jarray-range-ok? x from to)) (jarray-fill-span! (jarr-data x) from to y) (slow x from to y)))]))
 (define-syntax jarray-fill-ref        ; Object[]: the value checked once
   (syntax-rules ()
     [(_ a v slow)

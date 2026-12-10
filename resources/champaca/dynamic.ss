@@ -666,8 +666,8 @@
           (let ([e ((jvirt it "next()Ljava/lang/Object;") it)])
             (loop (cons ((jvirt e "getValue()Ljava/lang/Object;") e)
                         (cons ((jvirt e "getKey()Ljava/lang/Object;") e) acc))))))))
-(define (dyn-alength a) (vector-length (jarr-vec a)))
-(define (dyn-aref a i) (dyn-out (jarr-elem a) (vector-ref (jarr-vec a) i)))
+(define (dyn-alength a) (jarr-length a))
+(define (dyn-aref a i) (dyn-out (jarr-elem a) (jarr-ref a i)))
 
 ;; --- java.lang.reflect.Proxy from jolt -------------------------------------------------
 ;; A proxy for interfaces whose handler finds a jolt fn by method name
@@ -1222,7 +1222,8 @@
   (let ([m (guard (e [#t (for-each (lambda (m) (hashtable-delete! natives (string-append name "." (car m) (cadr m))))
                                    natives-defined)
                          (raise e)])
-             (define-class! (app-loader) (jstring name) bytes 0 (vector-length bytes) plain-definition #f))])
+             (let ([bv (if (vector? bytes) (vector->jbytes bytes) bytes)])
+               (define-class! (app-loader) (jstring name) bv 0 (bytevector-length bv) plain-definition #f)))])
     (hashtable-set! defined-supers name (cons super ifaces))
     m))
 

@@ -40,7 +40,33 @@
 ;; string and an aastore cell can compare descriptors with eq?. The lookup is
 ;; by the descriptor object first (one eq? hash for the literal an allocation
 ;; site passes each time), then by its text.
-(define-record-type (jarr make-jarr* jarr?) (fields elem vec) (sealed #t) (nongenerative champaca-jarr))
+;;
+;; A byte[] or boolean[] keeps its elements in a bytevector, one signed byte
+;; each (baload and bastore serve both types, so they share the form); every
+;; other array in a vector of eight-byte words. jarr-data is the storage
+;; either way. jarr-vec is the vector of an array known not to be one of
+;; those two, and raises if it is: a missed site errs instead of reading a
+;; bytevector through an unchecked vector-ref.
+(define-record-type (jarr make-jarr-record jarr?) (fields elem data) (sealed #t) (nongenerative champaca-jarr-bytes))
+(define (byte-elem? e) (and (fx= (string-length e) 1) (memv (string-ref e 0) '(#\B #\Z)) #t))
+(define (vector->jbytes v)
+  (let* ([n (vector-length v)] [b (make-bytevector n)])
+    ;; signed or unsigned bytes alike
+    (do ([i 0 (fx+ i 1)]) ((fx= i n) b) (bytevector-u8-set! b i (fxlogand (vector-ref v i) #xff)))))
+(define (make-jarr* e v)
+  (make-jarr-record e (if (and (vector? v) (byte-elem? e)) (vector->jbytes v) v)))
+(define (jarr-vec a)
+  (let ([v (jarr-data a)])
+    (if (bytevector? v) (error 'champaca "a byte or boolean array's storage read as a vector" (jarr-elem a)) v)))
+(define-syntax jdata-length
+  (syntax-rules () [(_ v) (let ([d v]) (if (bytevector? d) (#3%bytevector-length d) (#3%vector-length d)))]))
+(define (jarr-length a) (jdata-length (jarr-data a)))
+(define (jarr-ref a i)
+  (let ([d (jarr-data a)]) (if (bytevector? d) (bytevector-s8-ref d i) (vector-ref d i))))
+(define (jarr-set! a i x)
+  (let ([d (jarr-data a)]) (if (bytevector? d) (bytevector-s8-set! d i x) (vector-set! d i x))))
+;; a copy of an array's storage, either kind
+(define (jdata-copy d) (if (bytevector? d) (bytevector-copy d) (#3%vector-copy d)))
 (define elem-by-object (make-ephemeron-eq-hashtable))
 (define elem-by-text (make-hashtable string-hash string=?))
 (define (intern-elem e)
@@ -479,7 +505,7 @@
 
 ;; Virtual and interface dispatch: one hashtable probe on the receiver's class.
 ;; Arrays dispatch through Object's vtable, except clone.
-(define (array-clone a) (make-jarr* (jarr-elem a) (#3%vector-copy (jarr-vec a))))
+(define (array-clone a) (make-jarr-record (jarr-elem a) (jdata-copy (jarr-data a))))
 ;; key is a symbol in generated code; the runtime's own callers pass strings.
 (define clone-key (string->symbol "clone()Ljava/lang/Object;"))
 (define (jvirt x key)

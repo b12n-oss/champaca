@@ -319,21 +319,21 @@
 ;; what the JDK's C natives check before touching a byte[]
 (define (check-bounds arr off len)
   (nn arr)
-  (when (or (fx< off 0) (fx< len 0) (fx> (fx+ off len) (vector-length (jarr-vec arr))))
+  (when (or (fx< off 0) (fx< len 0) (fx> (fx+ off len) (jarr-length arr)))
     (jthrow "java/lang/IndexOutOfBoundsException" #f)))
 
 (define (fd-read-into fd arr off n)
   (let ([want (fxmin n fs-io-size)]
         [copy (lambda (buf r)
                 (when (< r 0) (io-error "Read error"))
-                (jbytes-from-native! buf 0 (jarr-vec arr) off r)
+                (jbytes-from-native! buf 0 (jarr-data arr) off r)
                 r)])
     (if (fd-may-wait? fd)
         (released-read fd want copy)
         (copy fs-io-buf (restartable (lambda () (libc-read fd fs-io-buf want)))))))
 
 (define (fd-write-from fd arr off n)
-  (let* ([v (jarr-vec arr)]
+  (let* ([v (jarr-data arr)]
          [wait? (fd-may-wait? fd)]
          [buf (if wait? (foreign-alloc fs-io-size) fs-io-buf)])
     (guard (e [#t (when wait? (foreign-free buf)) (raise e)])
@@ -424,9 +424,7 @@
        (let* ([bv (make-bytevector len)] [n (stdin-read (lambda (p) (get-bytevector-some! p bv 0 len)))])
          (if (eof-object? n)
              -1
-             (let ([v (jarr-vec bytes)])
-               (do ([i 0 (fx+ i 1)]) ((fx= i n) n)
-                 (vector-set! v (fx+ off i) (i2b (bytevector-u8-ref bv i)))))))]
+             (begin (bytevector-copy! bv 0 (jarr-data bytes) off n) n)))]
       [else (let ([r (fd-read-into fd bytes off len)]) (if (fx= r 0) -1 r))])))
 
 ;; Bytes a read can take without waiting, as io_util_md.c handleAvailable

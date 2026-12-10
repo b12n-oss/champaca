@@ -401,10 +401,10 @@
 
 (defn- emit-array-load [e {:keys [op pc]} _]
   (let [hv (hoisted e (- (stack-depth e) 2))]
-    (bin! e (fn [a i] (cond hv (let [[v n] hv] (sx "vec-ref" v n i (site pc)))
+    (bin! e (fn [a i] (cond hv (let [[v n] hv] (sx (if (= :baload op) "bvec-ref" "vec-ref") v n i (site pc)))
                             ;; the port reads a char[]'s element as a char
                             (and *plain* (= :caload op)) (sx "char-ref" a i (site pc))
-                            :else (sx (array-op e pc "array-ref") a i (site pc))))
+                            :else (sx (array-op e pc (if (= :baload op) "byte-ref" "array-ref")) a i (site pc))))
           (array-load-types op "I"))))
 
 (defn- emit-aastore [e {:keys [pc]} _]
@@ -415,9 +415,9 @@
   (let [hv (hoisted e (- (stack-depth e) 3))
         [a i v] (popn! e 3)
         x (case op :bastore (sx "wrap-byte" v) :castore (sx "ix-and" v "#xffff") :sastore (sx "wrap-short" v) v)]
-    (stmt! e (cond hv (let [[vv n] hv] (sx "vec-set!" vv n i x (site pc)))
+    (stmt! e (cond hv (let [[vv n] hv] (sx (if (= :bastore op) "bvec-set!" "vec-set!") vv n i x (site pc)))
                    (and *plain* (= :castore op)) (sx "char-set!" a i x (site pc))
-                   :else (sx (array-op e pc "array-set!") a i x (site pc))))))
+                   :else (sx (array-op e pc (if (= :bastore op) "byte-set!" "array-set!")) a i x (site pc))))))
 
 (defn- below-top-cat2?
   "Whether the value n below the top of the stack is a long or double."
@@ -1295,8 +1295,8 @@
               (apply sx (label h) as)
               (sx "if" (apply sx "and" (map #(sx "jarr?" (str "l" %)) ks))
                   (sx "let*" (apply sx (mapcat (fn [k] (let [[v n] (hoist k)]
-                                                         [(sx v (sx "jarr-vec" (str "l" k)))
-                                                          (sx n (sx "#3%vector-length" v))]))
+                                                         [(sx v (sx "jarr-data" (str "l" k)))
+                                                          (sx n (sx "jdata-length" v))]))
                                                ks))
                       (sx "letrec" (apply sx (for [[pc dep {:keys [code]}] fast]
                                                (sx (fast-label pc) (sx "lambda" (apply sx (block-args plan dep)) code))))

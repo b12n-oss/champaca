@@ -108,9 +108,9 @@
                 [(jarr? x)
                  ;; the payload first: enc visits children, which add rows
                  (let* ([e (jarr-elem x)]
-                        [p (if (member e '("B" "C" "I" "J" "S" "Z" "F" "D"))
-                               (vector-copy (jarr-vec x))
-                               (vector-map enc (jarr-vec x)))])
+                        [p (cond [(bytevector? (jarr-data x)) (list->vector (bytevector->s8-list (jarr-data x)))]
+                                 [(member e '("C" "I" "J" "S" "F" "D")) (vector-copy (jarr-vec x))]
+                                 [else (vector-map enc (jarr-vec x))])])
                    (add-row! (vector id 'a e h p)))]
                 [else
                  (let ([cn (jclass-cname (jobj-cls x))])
@@ -203,7 +203,7 @@
    (lambda (r)
      (let ([o (vector-ref objs (vector-ref r 0))] [kind (vector-ref r 1)] [h (vector-ref r 3)] [p (vector-ref r 4)])
        (case kind
-         [(a) (fill! (jarr-vec o) p)]
+         [(a) (do ([i 0 (fx+ i 1)]) ((fx= i (vector-length p))) (jarr-set! o i (dec (vector-ref p i))))]
          [(o) (fill! (jobj-slots o) p)]
          [else (void)])
        (when (and h (not (eq? kind 's)) (not (stored-hash o)))

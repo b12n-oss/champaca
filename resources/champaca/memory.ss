@@ -44,12 +44,37 @@
 (define (elem-bits t e)
   (case t [("F") (float->bits e)] [("D") (double->bits e)] [else e]))
 
+;; A byte[] or boolean[] is a bytevector: any access is one bytevector
+;; operation at the byte index, little-endian as the arrays are laid out.
+(define (jbytes-get v b t)
+  (case (string-ref t 0)
+    [(#\B) (bytevector-s8-ref v b)] [(#\Z) (bytevector-u8-ref v b)]
+    [(#\S) (bytevector-s16-ref v b (endianness little))] [(#\C) (bytevector-u16-ref v b (endianness little))]
+    [(#\I) (bytevector-s32-ref v b (endianness little))] [(#\J) (bytevector-s64-ref v b (endianness little))]
+    [(#\F) (bytevector-ieee-single-ref v b (endianness little))] [(#\D) (bytevector-ieee-double-ref v b (endianness little))]
+    [else (error 'champaca "a reference read from a byte array" t)]))
+(define (jbytes-put! v b t x)
+  (case (string-ref t 0)
+    [(#\B) (bytevector-s8-set! v b x)] [(#\Z) (bytevector-u8-set! v b (fxlogand x 1))]
+    [(#\S) (bytevector-s16-set! v b x (endianness little))] [(#\C) (bytevector-u16-set! v b x (endianness little))]
+    [(#\I) (bytevector-s32-set! v b x (endianness little))] [(#\J) (bytevector-s64-set! v b x (endianness little))]
+    [(#\F) (bytevector-ieee-single-set! v b x (endianness little))] [(#\D) (bytevector-ieee-double-set! v b x (endianness little))]
+    [else (error 'champaca "a reference written to a byte array" t)]))
+
 (define (byte-of a bpos)
+  (if (bytevector? (jarr-data a))
+      (bytevector-u8-ref (jarr-data a) bpos)
+      (byte-of-words a bpos)))
+(define (byte-of-words a bpos)
   (let* ([t (elem-type a)] [se (type-size t)]
          [e (elem-bits t (vector-ref (jarr-vec a) (quotient bpos se)))])
     (logand (ash (logand e (- (ash 1 (* 8 se)) 1)) (- (* 8 (remainder bpos se)))) #xff)))
 
 (define (set-byte! a bpos b)
+  (if (bytevector? (jarr-data a))
+      (bytevector-u8-set! (jarr-data a) bpos b)
+      (set-byte-words! a bpos b)))
+(define (set-byte-words! a bpos b)
   (let* ([t (elem-type a)] [se (type-size t)] [i (quotient bpos se)] [sh (* 8 (remainder bpos se))]
          [mask (- (ash 1 (* 8 se)) 1)]
          [old (logand (elem-bits t (vector-ref (jarr-vec a) i)) mask)]
@@ -79,6 +104,7 @@
     [(not o) (native-get off t)]
     [(and (jobj? o) (static-symbol o off)) => top-level-value]
     [(jobj? o) (vector-ref (jobj-slots o) off)]
+    [(bytevector? (jarr-data o)) (jbytes-get (jarr-data o) (- off array-base) t)]
     [else
      (let* ([b (- off array-base)] [et (elem-type o)] [se (type-size et)] [st (type-size t)])
        (if (and (= se st) (zero? (remainder b se)) (or (same-type? t et) (char=? (string-ref et 0) #\L) (char=? (string-ref t 0) #\L)))
@@ -91,6 +117,7 @@
     [(not o) (native-set! off v t)]
     [(and (jobj? o) (static-symbol o off)) => (lambda (sym) (set-top-level-value! sym v))]
     [(jobj? o) (vector-set! (jobj-slots o) off v)]
+    [(bytevector? (jarr-data o)) (jbytes-put! (jarr-data o) (- off array-base) t v)]
     [else
      (let* ([b (- off array-base)] [et (elem-type o)] [se (type-size et)] [st (type-size t)])
        (if (and (= se st) (zero? (remainder b se)) (or (same-type? t et) (char=? (string-ref et 0) #\L) (char=? (string-ref t 0) #\L)))
@@ -112,7 +139,11 @@
        (fxzero? (fxand (fx- off array-base) (fx- (fxsll 1 log2) 1)))))
 (define-override! "jdk/internal/util/ArraysSupport.vectorizedMismatch(Ljava/lang/Object;JLjava/lang/Object;JII)I"
   (lambda (a aoff b boff n log2)
-    (if (and (array-of-scale? a aoff log2) (array-of-scale? b boff log2))
+    (cond
+      [(and (fx= log2 0) (array-of-scale? a aoff 0) (array-of-scale? b boff 0)
+            (bytevector? (jarr-data a)) (bytevector? (jarr-data b)))
+       (bytes-mismatch (jarr-data a) (fx- aoff array-base) (jarr-data b) (fx- boff array-base) n)]
+      [(and (array-of-scale? a aoff log2) (array-of-scale? b boff log2))
         (let* ([av (jarr-vec a)] [bv (jarr-vec b)]
                [ai (fxsra (fx- aoff array-base) log2)] [bi (fxsra (fx- boff array-base) log2)])
           (check-hash-range! ai (fx+ ai n) (vector-length av))
@@ -122,11 +153,26 @@
           (let loop ([i 0])
             (cond [(#3%fx>= i n) -1]
                   [(#3%eqv? (#3%vector-ref av (#3%fx+ ai i)) (#3%vector-ref bv (#3%fx+ bi i))) (loop (#3%fx+ i 1))]
-                  [else i])))
+                  [else i])))]
+      [else
         (let ([t (case log2 [(0) "B"] [(1) "S"] [(2) "I"] [else "J"])] [w (fxsll 1 log2)])
           (let loop ([i 0])
             (cond [(fx>= i n) -1]
                   [(eqv? (unsafe-get a (+ aoff (* i w)) t) (unsafe-get b (+ boff (* i w)) t)) (loop (fx+ i 1))]
+                  [else i])))])))
+;; two byte ranges: four bytes a step while they match, then the byte
+(define (bytes-mismatch av ai bv bi n)
+  (check-hash-range! ai (fx+ ai n) (bytevector-length av))
+  (check-hash-range! bi (fx+ bi n) (bytevector-length bv))
+  (let ([n4 (fxand n -4)])
+    (let words ([i 0])
+      (if (and (#3%fx< i n4)
+               (#3%fx= (#3%bytevector-u32-ref av (#3%fx+ ai i) (endianness little))
+                       (#3%bytevector-u32-ref bv (#3%fx+ bi i) (endianness little))))
+          (words (#3%fx+ i 4))
+          (let bytes ([i i])
+            (cond [(#3%fx>= i n) -1]
+                  [(#3%fx= (#3%bytevector-u8-ref av (#3%fx+ ai i)) (#3%bytevector-u8-ref bv (#3%fx+ bi i))) (bytes (#3%fx+ i 1))]
                   [else i]))))))
 
 ;; --- scoped memory access and closing a shared arena ------------------------------
@@ -199,8 +245,8 @@
 ;; an instance field of an object, the case atomics and locks hit: its offset is the slot index
 (define-syntax field-offset?
   (syntax-rules () [(_ o off) (and (jobj? o) (fx< off static-offset-tag))]))
-(define-syntax byte-array?
-  (syntax-rules () [(_ o) (and (jarr? o) (let ([e (jarr-elem o)]) (and (fx= (string-length e) 1) (char=? (string-ref e 0) #\B))))]))
+(define-syntax byte-array?   ; a byte[] or boolean[]: a bytevector
+  (syntax-rules () [(_ o) (and (jarr? o) (bytevector? (jarr-data o)))]))
 ;; the unsigned value of n bytes (n up to 4) at index i of byte vector v
 (define (vec-bytes->fx v i n be?)
   (let loop ([k 0] [acc 0])
@@ -223,10 +269,7 @@
 (define-syntax ua-get-bytes   ; a byte[]: its elements in either order
   (syntax-rules ()
     [(_ o off n be?)
-     (let ([v (jarr-vec o)] [i (fx- off array-base)])
-       (if (fx= n 8)
-           (logior (vec-bytes->fx v (if be? (fx+ i 4) i) 4 be?) (ash (vec-bytes->fx v (if be? i (fx+ i 4)) 4 be?) 32))
-           (vec-bytes->fx v i n be?)))]))
+     (bytevector-uint-ref (jarr-data o) (fx- off array-base) (if be? (endianness big) (endianness little)) n)]))
 (define-syntax ua-get-native   ; native memory at address off
   (syntax-rules ()
     [(_ off n be?)
@@ -255,9 +298,8 @@
 (define-syntax ua-put-bytes
   (syntax-rules ()
     [(_ o off n x be?)
-     (let ([v (jarr-vec o)] [i (fx- off array-base)])
-       (do ([k 0 (fx+ k 1)]) ((fx= k n))
-         (vector-set! v (fx+ i (if be? (fx- (fx- n 1) k) k)) (i2b (logand (ash x (fx* -8 k)) #xff)))))]))
+     (bytevector-uint-set! (jarr-data o) (fx- off array-base) (logand x (- (ash 1 (fx* 8 n)) 1))
+                           (if be? (endianness big) (endianness little)) n)]))
 (define-syntax ua-low-bits   ; the n low bytes of x, unsigned, in the order asked
   (syntax-rules ()
     [(_ x n be?) (let ([u (logand x (- (ash 1 (fx* 8 n)) 1))]) (if be? (bswap u n) u))]))
@@ -370,9 +412,9 @@
     ;; native memory and a byte[], the shape every file and channel read and
     ;; write takes: one element per byte, no intermediate list
     [(and (not src) (jarr? dst) (string=? (elem-type dst) "B"))
-     (jbytes-from-native! soff 0 (jarr-vec dst) (- doff array-base) n)]
+     (jbytes-from-native! soff 0 (jarr-data dst) (- doff array-base) n)]
     [(and (jarr? src) (not dst) (string=? (elem-type src) "B"))
-     (jbytes-to-native! (jarr-vec src) (- soff array-base) doff 0 n)]
+     (jbytes-to-native! (jarr-data src) (- soff array-base) doff 0 n)]
     [else
      (let ([bytes (let loop ([i (- n 1)] [acc '()]) (if (< i 0) acc (loop (- i 1) (cons (mem-byte src (+ soff i)) acc))))])
        (let loop ([i 0] [bs bytes])
@@ -394,10 +436,12 @@
     [(_ src dst sb db n se)
      ;; backwards when the same vector's ranges overlap with the destination
      ;; past the source (memmove)
-     (let ([k (quotient n se)] [si (quotient sb se)] [di (quotient db se)] [sv (jarr-vec src)] [dv (jarr-vec dst)])
-       (if (or (not (eq? sv dv)) (fx<= di si))
-           (do ([i 0 (fx+ i 1)]) ((fx= i k)) (vector-set! dv (fx+ di i) (vector-ref sv (fx+ si i))))
-           (do ([i (fx- k 1) (fx- i 1)]) ((fx< i 0)) (vector-set! dv (fx+ di i) (vector-ref sv (fx+ si i))))))]))
+     (let ([k (quotient n se)] [si (quotient sb se)] [di (quotient db se)] [sv (jarr-data src)] [dv (jarr-data dst)])
+       (cond
+         [(bytevector? sv) (bytevector-copy! sv si dv di k)]   ; overlap handled
+         [(or (not (eq? sv dv)) (fx<= di si))
+           (do ([i 0 (fx+ i 1)]) ((fx= i k)) (vector-set! dv (fx+ di i) (vector-ref sv (fx+ si i))))]
+         [else (do ([i (fx- k 1) (fx- i 1)]) ((fx< i 0)) (vector-set! dv (fx+ di i) (vector-ref sv (fx+ si i))))]))]))
 (define-syntax copy-array-bytes   ; anything else, through each element's bytes, read before any is written
   (syntax-rules ()
     [(_ src dst sb db n)

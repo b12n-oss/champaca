@@ -47,10 +47,10 @@
   (string-slots!)
   (let* ([latin1? (for-all (lambda (u) (fx< u 256)) units)]
          [bytes (if latin1?
-                    (map i2b units)
-                    (apply append (map (lambda (u) (list (i2b (fxlogand u #xff)) (i2b (fxsrl u 8)))) units)))]
+                    units
+                    (apply append (map (lambda (u) (list (fxlogand u #xff) (fxsrl u 8))) units)))]
          [o (jnew "java/lang/String")])
-    (vector-set! (jobj-slots o) string-value-slot (make-jarr "B" (list->vector bytes)))
+    (vector-set! (jobj-slots o) string-value-slot (make-jarr "B" (u8-list->bytevector bytes)))
     (vector-set! (jobj-slots o) string-coder-slot (if latin1? 0 1))
     o))
 
@@ -72,11 +72,11 @@
 (define (latin1-chars->string v n)
   (let ([s (make-string n)])
     (do ([i 0 (fx+ i 1)]) ((fx= i n) s)
-      (string-set! s i (integer->char (fxlogand (vector-ref v i) #xff))))))
+      (string-set! s i (integer->char (bytevector-u8-ref v i))))))
 
 ;; the UTF-16 unit at byte index i of a String's value: two bytes, low first
 (define-syntax utf16-unit-at
-  (syntax-rules () [(_ v i) (fxlogor (fxlogand (vector-ref v i) #xff) (fxsll (fxlogand (vector-ref v (fx+ i 1)) #xff) 8))]))
+  (syntax-rules () [(_ v i) (bytevector-u16-ref v i (endianness little))]))
 (define-syntax unit-within?
   (syntax-rules () [(_ u lo hi) (let ([x u]) (and (fx>= x lo) (fx< x hi)))]))
 
@@ -106,39 +106,38 @@
 ;; itself, passed as slow, so the exception, its message and its stack trace
 ;; are the JDK's own. The method is not overridden: a call through
 ;; CharSequence still runs the Java code.
-(define-syntax jstring-value-vec   ; the byte[]'s vector, the slot numbers looked up once
+(define-syntax jstring-value-vec   ; the byte[]'s bytevector, the slot numbers looked up once
   (syntax-rules ()
     [(_ slots)
      (begin (when (#3%eq? string-value-slot #f) (string-slots!))
-            (jarr-vec (#3%vector-ref slots string-value-slot)))]))
+            (jarr-data (#3%vector-ref slots string-value-slot)))]))
 (define-syntax jstring-char-at
   (syntax-rules ()
     [(_ s i slow)
      (let* ([o s] [k i] [slots (jobj-slots o)] [v (jstring-value-vec slots)])
        (if (#3%eq? 0 (#3%vector-ref slots string-coder-slot))
-           (if (and (#3%fx>= k 0) (#3%fx< k (#3%vector-length v)))
-               (#3%fxlogand (#3%vector-ref v k) #xff)
+           (if (and (#3%fx>= k 0) (#3%fx< k (#3%bytevector-length v)))
+               (#3%bytevector-u8-ref v k)
                (slow o k))
            (let ([j (#3%fx* 2 k)])
-             (if (and (#3%fx>= k 0) (#3%fx< (#3%fx+ j 1) (#3%vector-length v)))
-                 (#3%fxlogor (#3%fxlogand (#3%vector-ref v j) #xff)
-                             (#3%fxsll (#3%fxlogand (#3%vector-ref v (#3%fx+ j 1)) #xff) 8))
+             (if (and (#3%fx>= k 0) (#3%fx< (#3%fx+ j 1) (#3%bytevector-length v)))
+                 (#3%bytevector-u16-native-ref v j)   ; j is even; little-endian hosts
                  (slow o k)))))]))
 (define-syntax jstring-length
   (syntax-rules ()
     [(_ s slow)
      (let* ([slots (jobj-slots s)] [v (jstring-value-vec slots)])
-       (#3%fxsra (#3%vector-length v) (#3%vector-ref slots string-coder-slot)))]))
+       (#3%fxsra (#3%bytevector-length v) (#3%vector-ref slots string-coder-slot)))]))
 (define-syntax jstring-empty?
   (syntax-rules ()
     [(_ s slow)
      (let* ([slots (jobj-slots s)] [v (jstring-value-vec slots)])
-       (if (#3%fx= 0 (#3%vector-length v)) 1 0))]))
+       (if (#3%fx= 0 (#3%bytevector-length v)) 1 0))]))
 
 (define (jstring->scheme o)
   (string-slots!)
-  (let* ([v (jarr-vec (vector-ref (jobj-slots o) string-value-slot))]
-         [n (vector-length v)])
+  (let* ([v (jarr-data (vector-ref (jobj-slots o) string-value-slot))]
+         [n (bytevector-length v)])
     (if (eqv? 0 (vector-ref (jobj-slots o) string-coder-slot))
         (latin1-chars->string v n)
         (utf16-chars->string v n))))
@@ -146,15 +145,13 @@
 ;; a java.lang.String's UTF-16 code units, as a list
 (define (jstring-units o)
   (string-slots!)
-  (let* ([v (jarr-vec (vector-ref (jobj-slots o) string-value-slot))]
-         [n (vector-length v)])
+  (let* ([v (jarr-data (vector-ref (jobj-slots o) string-value-slot))]
+         [n (bytevector-length v)])
     (if (eqv? 0 (vector-ref (jobj-slots o) string-coder-slot))
-        (map (lambda (b) (fxlogand b #xff)) (vector->list v))
+        (bytevector->u8-list v)
         (let loop ([i (fx- n 2)] [acc '()])
           (if (fx< i 0) acc
-              (loop (fx- i 2) (cons (fxlogor (fxlogand (vector-ref v i) #xff)
-                                             (fxsll (fxlogand (vector-ref v (fx+ i 1)) #xff) 8))
-                                    acc)))))))
+              (loop (fx- i 2) (cons (utf16-unit-at v i) acc)))))))
 
 ;; UTF-16 code units -> Scheme string, a pair becoming one char; #f when a
 ;; surrogate stands alone (classfile/decode-mutf8 makes the same split)
@@ -268,7 +265,7 @@
                                [(fx< (char->integer (string-ref p i)) 256) (loop (fx+ i 1))]
                                [else #f])))]
         [(jobj? p) (and (eqv? 0 (vector-ref (jobj-slots p) string-coder-slot))
-                        (vector-length (jarr-vec (vector-ref (jobj-slots p) string-value-slot))))]
+                        (bytevector-length (jarr-data (vector-ref (jobj-slots p) string-value-slot))))]
         [(fixnum? p) (fixnum-digits p)]
         [(pair? p) (let loop ([l p] [n 0]) (cond [(null? l) n] [(fx< (car l) 256) (loop (cdr l) (fx+ n 1))] [else #f]))]
         [(null? p) 0]
@@ -286,7 +283,7 @@
              [pieces (concat-pieces parts args consts)]
              [total (concat-latin1-total pieces)])
         (if total
-            (let ([v (make-vector total)])
+            (let ([v (make-bytevector total)])
               (string-slots!)
               (concat-latin1-fill! v pieces)
               (latin1-jstring v))
@@ -317,13 +314,13 @@
      (let ([n (string-length p)])
        (do ([i 0 (#3%fx+ i 1)]) ((#3%fx= i n))
          (let ([c (char->integer (#3%string-ref p i))])
-           (#3%vector-set! v (#3%fx+ at i) (if (#3%fx>= c 128) (#3%fx- c 256) c))))
+           (#3%bytevector-u8-set! v (#3%fx+ at i) c)))
        (#3%fx+ at n))]))
 (define-syntax latin1-fill-jstring!   ; a Java String whose coder is Latin-1
   (syntax-rules ()
     [(_ v p at)
-     (let* ([sv (jarr-vec (vector-ref (jobj-slots p) string-value-slot))] [n (vector-length sv)])
-       (do ([i 0 (#3%fx+ i 1)]) ((#3%fx= i n)) (#3%vector-set! v (#3%fx+ at i) (#3%vector-ref sv i)))
+     (let* ([sv (jarr-data (vector-ref (jobj-slots p) string-value-slot))] [n (bytevector-length sv)])
+       (#3%bytevector-copy! sv 0 v at n)
        (#3%fx+ at n))]))
 ;; an int's or a long's decimal digits, last first, with its sign
 (define-syntax latin1-fill-fixnum!
@@ -331,9 +328,9 @@
     [(_ v p at)
      (let* ([end (#3%fx+ at (fixnum-digits p))] [neg? (#3%fx< p 0)])
        (let digit ([m (if neg? (#3%fx- 0 p) p)] [i (#3%fx- end 1)])
-         (#3%vector-set! v i (#3%fx+ 48 (#3%fxremainder m 10)))
+         (#3%bytevector-u8-set! v i (#3%fx+ 48 (#3%fxremainder m 10)))
          (when (#3%fx>= m 10) (digit (#3%fxquotient m 10) (#3%fx- i 1))))
-       (when neg? (#3%vector-set! v at 45))
+       (when neg? (#3%bytevector-u8-set! v at 45))
        end)]))
 (define-syntax latin1-fill-units!   ; a list of code units, each under 256
   (syntax-rules ()
@@ -341,7 +338,7 @@
      (let inner ([l p] [at at0])
        (if (null? l)
            at
-           (begin (vector-set! v at (i2b (car l))) (inner (cdr l) (fx+ at 1)))))]))
+           (begin (bytevector-u8-set! v at (car l)) (inner (cdr l) (fx+ at 1)))))]))
 ;; the Latin-1 pieces' bytes, one after another, into v
 (define (concat-latin1-fill! v pieces)
   (let loop ([ps pieces] [at 0])
@@ -380,22 +377,22 @@
 ;; the interpreter throws there (a null array is touched only when len > 0).
 (define (copy-access-error a i what)
   (if a
-      (let ([n (vector-length (jarr-vec a))])
+      (let ([n (jarr-length a)])
         (jthrow "java/lang/ArrayIndexOutOfBoundsException" (format "Index ~a out of bounds for length ~a" i n)))
       (jthrow "java/lang/NullPointerException" what)))
 (define-syntax checked-ref   ; a[i] as the interpreter reads it; what: the NPE text
   (syntax-rules ()
-    [(_ a i what) (if (and a (fx>= i 0) (fx< i (vector-length (jarr-vec a))))
-                      (#3%vector-ref (jarr-vec a) i)
+    [(_ a i what) (if (and a (fx>= i 0) (fx< i (jarr-length a)))
+                      (jarr-ref a i)
                       (copy-access-error a i what))]))
 (define-syntax checked-set!
   (syntax-rules ()
-    [(_ a i x what) (if (and a (fx>= i 0) (fx< i (vector-length (jarr-vec a))))
-                        (#3%vector-set! (jarr-vec a) i x)
+    [(_ a i x what) (if (and a (fx>= i 0) (fx< i (jarr-length a)))
+                        (jarr-set! a i x)
                         (copy-access-error a i what))]))
 (define-syntax in-range?   ; a non-null, off .. off+len-1 inside it, len > 0
   (syntax-rules ()
-    [(_ a off len) (and a (fx>= off 0) (fx<= (fx+ off len) (vector-length (jarr-vec a))))]))
+    [(_ a off len) (and a (fx>= off 0) (fx<= (fx+ off len) (jarr-length a)))]))
 (define-syntax char->byte   ; (byte) c for c <= 0xff
   (syntax-rules ()
     [(_ c) (if (#3%fx>= c 128) (#3%fx- c 256) c)]))
@@ -406,14 +403,14 @@
 (define-override! "java/lang/StringUTF16.compress([CI[BII)I"
   (lambda (src soff dst doff len)
     (if (and (fx> len 0) (in-range? src soff len) (in-range? dst doff len))
-        (let ([s (jarr-vec src)] [d (jarr-vec dst)])
+        (let ([s (jarr-vec src)] [d (jarr-data dst)])
           (let loop ([i 0])
             (if (#3%fx= i len)
                 len
                 (let ([c (#3%vector-ref s (#3%fx+ soff i))])
                   (if (#3%fx> c #xff)
                       i
-                      (begin (#3%vector-set! d (#3%fx+ doff i) (char->byte c)) (loop (#3%fx+ i 1))))))))
+                      (begin (#3%bytevector-u8-set! d (#3%fx+ doff i) c) (loop (#3%fx+ i 1))))))))
         (let loop ([i 0])
           (if (fx>= i len)
               len
@@ -426,10 +423,10 @@
 (define-override! "java/lang/StringLatin1.inflate([BI[CII)V"
   (lambda (src soff dst doff len)
     (if (and (fx> len 0) (in-range? src soff len) (in-range? dst doff len))
-        (let ([s (jarr-vec src)] [d (jarr-vec dst)])
+        (let ([s (jarr-data src)] [d (jarr-vec dst)])
           (let loop ([i 0])
             (when (#3%fx< i len)
-              (#3%vector-set! d (#3%fx+ doff i) (byte->char (#3%vector-ref s (#3%fx+ soff i))))
+              (#3%vector-set! d (#3%fx+ doff i) (#3%bytevector-u8-ref s (#3%fx+ soff i)))
               (loop (#3%fx+ i 1)))))
         (let loop ([i 0])
           (when (fx< i len)
@@ -443,10 +440,10 @@
     (let ([limit (let ([l (fxlogand (fx+ off len) #xffffffff)])   ; off + len as a Java int
                    (if (fx>= l #x80000000) (fx- l #x100000000) l))])
       (if (and (fx> len 0) (in-range? ba off len))   ; off + len past the array, or wrapped, fails here
-          (let ([v (jarr-vec ba)])
+          (let ([v (jarr-data ba)])
             (let loop ([i off])
               (cond [(#3%fx= i limit) len]
-                    [(#3%fx< (#3%vector-ref v i) 0) (#3%fx- i off)]
+                    [(#3%fx>= (#3%bytevector-u8-ref v i) 128) (#3%fx- i off)]
                     [else (loop (#3%fx+ i 1))])))
           (let loop ([i off])
             (cond [(fx>= i limit) len]

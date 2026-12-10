@@ -13,7 +13,7 @@
         [bigs 0] [bigbits 0] [samples '()] [strs 0] [chars 0] [roots 0])
     (define (note-arr a)
       (let* ([e (jarr-elem a)] [k (if (string? e) e (format "~s" e))] [cur (hashtable-ref arrs k (cons 0 0))])
-        (hashtable-set! arrs k (cons (+ (car cur) 1) (+ (cdr cur) (vector-length (jarr-vec a)))))))
+        (hashtable-set! arrs k (cons (+ (car cur) 1) (+ (cdr cur) (jarr-length a))))))
     (define (walk x where)
       (cond [(jobj? x)
              (unless (eq-hashtable-ref seen x #f)

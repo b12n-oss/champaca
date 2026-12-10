@@ -185,6 +185,8 @@
     "array-length" (list 'alength (list 'non-null (value ctx a)))
     "array-ref" (list 'aget (list 'non-null (value ctx a)) (value ctx b))
     "array-set!" (list 'aset (list 'non-null (value ctx a)) (value ctx b) (value ctx c))
+    "byte-ref" (list 'aget (list 'non-null (value ctx a)) (value ctx b))
+    "byte-set!" (list 'aset (list 'non-null (value ctx a)) (value ctx b) (value ctx c))
     ;; a store into a reference array: (array-store! cell array index value)
     "array-store!" (list 'aset (list 'non-null (value ctx b)) (value ctx c) (value ctx (nth x 4)))
     "wrap-byte" (list 'unchecked-byte (value ctx a))
