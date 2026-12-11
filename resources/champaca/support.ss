@@ -67,15 +67,15 @@
   (syntax-rules ()
     [(_ ref sh a i tag pc) (let ([arr a] [j i])
                              (if arr
-                                 (let ([n (jarr-len arr)])
-                                   (if (fx< -1 j n) (ref (jarr-data arr) (#3%fxsll j sh)) (bounds-error j n tag pc)))
+                                 (let* ([v (jarr-data arr)] [n (#3%fxsrl (#3%bytevector-length v) sh)])
+                                   (if (fx< -1 j n) (ref v (#3%fxsll j sh)) (bounds-error j n tag pc)))
                                  (npe-at tag pc)))]))
 (define-syntax packed-set!
   (syntax-rules ()
     [(_ set sh a i x tag pc) (let ([arr a] [j i] [y x])
                                (if arr
-                                   (let ([n (jarr-len arr)])
-                                     (if (fx< -1 j n) (set (jarr-data arr) (#3%fxsll j sh) y) (bounds-error j n tag pc)))
+                                   (let* ([v (jarr-data arr)] [n (#3%fxsrl (#3%bytevector-length v) sh)])
+                                     (if (fx< -1 j n) (set v (#3%fxsll j sh) y) (bounds-error j n tag pc)))
                                    (npe-at tag pc)))]))
 (define-syntax byte-ref (syntax-rules () [(_ a i tag pc) (packed-ref #3%bytevector-s8-ref 0 a i tag pc)]))
 (define-syntax byte-set! (syntax-rules () [(_ a i x tag pc) (packed-set! #3%bytevector-s8-set! 0 a i x tag pc)]))
