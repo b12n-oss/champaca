@@ -399,12 +399,20 @@
     (str "big-" op)
     op))
 
+(def ^:private packed-access
+  "The access forms of an opcode on a packed array (objects.ss): direct, in
+  a versioned loop. Every other array is a vector: array-ref and vec-ref."
+  {:baload ["byte-ref" "bvec-ref"] :bastore ["byte-set!" "bvec-set!"]
+   :iaload ["int-ref" "ivec-ref"] :iastore ["int-set!" "ivec-set!"]
+   :daload ["dbl-ref" "dvec-ref"] :dastore ["dbl-set!" "dvec-set!"]})
+
 (defn- emit-array-load [e {:keys [op pc]} _]
-  (let [hv (hoisted e (- (stack-depth e) 2))]
-    (bin! e (fn [a i] (cond hv (let [[v n] hv] (sx (if (= :baload op) "bvec-ref" "vec-ref") v n i (site pc)))
+  (let [hv (hoisted e (- (stack-depth e) 2))
+        [direct versioned] (packed-access op ["array-ref" "vec-ref"])]
+    (bin! e (fn [a i] (cond hv (let [[v n] hv] (sx versioned v n i (site pc)))
                             ;; the port reads a char[]'s element as a char
                             (and *plain* (= :caload op)) (sx "char-ref" a i (site pc))
-                            :else (sx (array-op e pc (if (= :baload op) "byte-ref" "array-ref")) a i (site pc))))
+                            :else (sx (array-op e pc direct) a i (site pc))))
           (array-load-types op "I"))))
 
 (defn- emit-aastore [e {:keys [pc]} _]
@@ -414,10 +422,11 @@
 (defn- emit-array-store [e {:keys [op pc]} _]
   (let [hv (hoisted e (- (stack-depth e) 3))
         [a i v] (popn! e 3)
-        x (case op :bastore (sx "wrap-byte" v) :castore (sx "ix-and" v "#xffff") :sastore (sx "wrap-short" v) v)]
-    (stmt! e (cond hv (let [[vv n] hv] (sx (if (= :bastore op) "bvec-set!" "vec-set!") vv n i x (site pc)))
+        x (case op :bastore (sx "wrap-byte" v) :castore (sx "ix-and" v "#xffff") :sastore (sx "wrap-short" v) v)
+        [direct versioned] (packed-access op ["array-set!" "vec-set!"])]
+    (stmt! e (cond hv (let [[vv n] hv] (sx versioned vv n i x (site pc)))
                    (and *plain* (= :castore op)) (sx "char-set!" a i x (site pc))
-                   :else (sx (array-op e pc (if (= :bastore op) "byte-set!" "array-set!")) a i x (site pc))))))
+                   :else (sx (array-op e pc direct) a i x (site pc))))))
 
 (defn- below-top-cat2?
   "Whether the value n below the top of the stack is a long or double."
@@ -1296,7 +1305,7 @@
               (sx "if" (apply sx "and" (map #(sx "jarr?" (str "l" %)) ks))
                   (sx "let*" (apply sx (mapcat (fn [k] (let [[v n] (hoist k)]
                                                          [(sx v (sx "jarr-data" (str "l" k)))
-                                                          (sx n (sx "jdata-length" v))]))
+                                                          (sx n (sx "jarr-len" (str "l" k)))]))
                                                ks))
                       (sx "letrec" (apply sx (for [[pc dep {:keys [code]}] fast]
                                                (sx (fast-label pc) (sx "lambda" (apply sx (block-args plan dep)) code))))

@@ -109,22 +109,30 @@
 ;; value is checked once here). A null array, a bad range or a value the
 ;; array can't hold goes to the method, so its exception and its frames are
 ;; the JDK's (Arrays.rangeCheck's messages).
-(define (jarray-fill-span! v from to x)
-  (if (bytevector? v)
-      (let loop ([i from]) (when (#3%fx< i to) (#3%bytevector-s8-set! v i x) (loop (#3%fx+ i 1))))
-      (let loop ([i from]) (when (#3%fx< i to) (#3%vector-set! v i x) (loop (#3%fx+ i 1))))))
-(define (jdata-fill! v x) (if (bytevector? v) (bytevector-fill! v x) (#3%vector-fill! v x)))
+(define (jarray-fill-span! a from to x)
+  (let ([v (jarr-data a)])
+    (if (vector? v)
+        (let loop ([i from]) (when (#3%fx< i to) (#3%vector-set! v i x) (loop (#3%fx+ i 1))))
+        (case (packed-shift (jarr-elem a))
+          [(0) (let loop ([i from]) (when (#3%fx< i to) (#3%bytevector-s8-set! v i x) (loop (#3%fx+ i 1))))]
+          [(2) (let loop ([i from]) (when (#3%fx< i to) (#3%bytevector-s32-native-set! v (#3%fxsll i 2) x) (loop (#3%fx+ i 1))))]
+          [else (let loop ([i from]) (when (#3%fx< i to) (#3%bytevector-ieee-double-native-set! v (#3%fxsll i 3) x) (loop (#3%fx+ i 1))))]))))
+(define (jarray-fill-all! a x)
+  (let ([v (jarr-data a)])
+    (cond [(vector? v) (#3%vector-fill! v x)]
+          [(eqv? (packed-shift (jarr-elem a)) 0) (bytevector-fill! v x)]
+          [else (jarray-fill-span! a 0 (jarr-len a) x)])))
 (define-syntax jarray-range-ok?
   (syntax-rules ()
-    [(_ a from to) (and (#3%fx<= 0 from) (#3%fx<= from to) (#3%fx<= to (jdata-length (jarr-data a))))]))
+    [(_ a from to) (and (#3%fx<= 0 from) (#3%fx<= from to) (#3%fx<= to (jarr-len a)))]))
 (define-syntax jarray-fill            ; a value, method
   (syntax-rules ()
-    [(_ a v slow) (let ([x a] [y v]) (if (jarr? x) (jdata-fill! (jarr-data x) y) (slow x y)))]))
+    [(_ a v slow) (let ([x a] [y v]) (if (jarr? x) (jarray-fill-all! x y) (slow x y)))]))
 (define-syntax jarray-fill-range      ; a from to value, method
   (syntax-rules ()
     [(_ a f t v slow)
      (let ([x a] [from f] [to t] [y v])
-       (if (and (jarr? x) (jarray-range-ok? x from to)) (jarray-fill-span! (jarr-data x) from to y) (slow x from to y)))]))
+       (if (and (jarr? x) (jarray-range-ok? x from to)) (jarray-fill-span! x from to y) (slow x from to y)))]))
 (define-syntax jarray-fill-ref        ; Object[]: the value checked once
   (syntax-rules ()
     [(_ a v slow)
@@ -135,6 +143,6 @@
     [(_ a f t v slow)
      (let ([x a] [from f] [to t] [y v])
        (if (and (jarr? x) (jarray-range-ok? x from to) (or (not y) (array-store-ok? x y)))
-           (jarray-fill-span! (jarr-vec x) from to y)
+           (jarray-fill-span! x from to y)
            (slow x from to y)))]))
 

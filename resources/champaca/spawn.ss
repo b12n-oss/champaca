@@ -208,8 +208,7 @@
 
 (defnative "java/lang/ProcessImpl.forkAndExec(I[B[B[BI[BI[B[IZ)I"
   (this mode helper prog arg-block argc env-block envc dir fds redirect-err)
-  (let* ([fdv (jarr-vec (nn fds))]
-         [given (vector->list fdv)]
+  (let* ([given (jarr->list (nn fds))]
          [pipes (spawn-pipes given)]
          [close-pipes! (lambda () (for-each (lambda (p) (when p (libc-close (car p)) (libc-close (cdr p)))) pipes))]
          ;; the fd the child gets as each of 0, 1 and 2; stderr from stdout when merged
@@ -258,7 +257,7 @@
           (begin
             ;; the parent keeps its ends and closes the child's
             (for-each (lambda (i p)
-                        (vector-set! fdv i (if p (cdr p) -1))
+                        (jarr-set! fds i (if p (cdr p) -1))
                         (when p (libc-close (car p))))
                       '(0 1 2) pipes)
             r)))))

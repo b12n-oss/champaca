@@ -221,6 +221,12 @@
           (if (#3%fx>= i end) h (loop (#3%fx+ i 1) (hash-step h (#3%bytevector-u8-ref v i)))))
         (let loop ([i from] [h init])
           (if (#3%fx>= i end) h (loop (#3%fx+ i 1) (hash-step h (#3%bytevector-s8-ref v i))))))))
+;; an int[]'s elements, four bytes each
+(define (ints-hash v from len init)
+  (let ([end (fx+ from len)])
+    (check-hash-range! from end (fxsrl (bytevector-length v) 2))
+    (let loop ([i from] [h init])
+      (if (#3%fx>= i end) h (loop (#3%fx+ i 1) (hash-step h (#3%bytevector-s32-native-ref v (#3%fxsll i 2))))))))
 (define-override! "jdk/internal/util/ArraysSupport.vectorizedHashCode(Ljava/lang/Object;IIII)I"
   (lambda (a from len init basic)
     (let ([v (jarr-data (nn a))])
@@ -238,7 +244,8 @@
                          (loop (#3%fx+ i 1) (hash-step h (#3%bytevector-u16-native-ref v (#3%fx* 2 i)))))))
                  (vector-hash v from len init #f))]
         [(8) (if (bytevector? v) (bytes-hash v from len init #f) (vector-hash v from len init #f))]   ; T_BYTE: signed
-        [(9 10) (vector-hash v from len init #f)]           ; T_SHORT, T_INT: signed, as stored
+        [(9) (vector-hash v from len init #f)]              ; T_SHORT: signed, as stored
+        [(10) (if (bytevector? v) (ints-hash v from len init) (vector-hash v from len init #f))]   ; T_INT
         [else (jthrow "java/lang/IllegalArgumentException" (string-append "unrecognized basic type: " (number->string basic)))]))))
 (define-override! "java/lang/StringLatin1.equals([B[B)Z"
   (lambda (value other)

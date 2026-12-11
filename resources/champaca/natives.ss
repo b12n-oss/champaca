@@ -79,9 +79,11 @@
 ;; which copies as if through a temporary, so an overlap within one vector
 ;; comes out right either way. Unchecked (#3%): at jolt's optimize level the
 ;; element-by-element loop this replaced cost 2.7 ns an element.
-(define (arraycopy-move! sv sp dv dp n)
+;; A packed array's indexes become byte offsets by its element's size.
+(define (arraycopy-move! e sv sp dv dp n)
   (if (bytevector? sv)
-      (#3%bytevector-copy! sv sp dv dp n)   ; overlap handled as for vectors
+      (let ([sh (packed-shift e)])   ; overlap handled as for vectors
+        (#3%bytevector-copy! sv (#3%fxsll sp sh) dv (#3%fxsll dp sh) (#3%fxsll n sh)))
       (#3%vector-copy! sv sp dv dp n)))
 
 ;; the common case first: two arrays of one (interned) element type and
@@ -89,8 +91,8 @@
 (defnative "java/lang/System.arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V" (src sp dst dp n)
   (if (and (jarr? src) (jarr? dst) (eq? (jarr-elem src) (jarr-elem dst))
            (fx>= sp 0) (fx>= dp 0) (fx>= n 0)
-           (fx<= (fx+ sp n) (jdata-length (jarr-data src))) (fx<= (fx+ dp n) (jdata-length (jarr-data dst))))
-      (arraycopy-move! (jarr-data src) sp (jarr-data dst) dp n)
+           (fx<= (fx+ sp n) (jarr-len src)) (fx<= (fx+ dp n) (jarr-len dst)))
+      (arraycopy-move! (jarr-elem src) (jarr-data src) sp (jarr-data dst) dp n)
       (arraycopy-checked src sp dst dp n)))
 
 (define (arraycopy-checked src sp dst dp n)
@@ -102,9 +104,9 @@
         (arraycopy-fail "java/lang/ArrayStoreException"
                         (string-append "type mismatch: can not copy " sname "[] into "
                                        (arraycopy-type-name de) "[]")))
-      (arraycopy-bounds! se sv sp de dv dp n)
+      (arraycopy-bounds! se src sp de dst dp n)
       (if (arraycopy-whole? se de)
-          (arraycopy-move! sv sp dv dp n)
+          (arraycopy-move! se sv sp dv dp n)
           (arraycopy-elements! dst se sv sp de dp n)))))
 
 ;; src and dst must both be arrays
@@ -117,16 +119,16 @@
                     (string-append "destination type " (slashes->dots (class-name-of dst)) " is not an array"))))
 
 (define (arraycopy-bounds-fail msg) (arraycopy-fail "java/lang/ArrayIndexOutOfBoundsException" msg))
-(define (arraycopy-out-of e v)
-  (string-append " out of bounds for " (arraycopy-type-name e) "[" (number->string (jdata-length v)) "]"))
+(define (arraycopy-out-of e a)
+  (string-append " out of bounds for " (arraycopy-type-name e) "[" (number->string (jarr-len a)) "]"))
 ;; the indexes and length, checked in HotSpot's order
-(define (arraycopy-bounds! se sv sp de dv dp n)
+(define (arraycopy-bounds! se sv sp de dv dp n)   ; sv and dv: the arrays
   (cond [(fx< sp 0) (arraycopy-bounds-fail (string-append "source index " (number->string sp) (arraycopy-out-of se sv)))]
         [(fx< dp 0) (arraycopy-bounds-fail (string-append "destination index " (number->string dp) (arraycopy-out-of de dv)))]
         [(fx< n 0) (arraycopy-bounds-fail (string-append "length " (number->string n) " is negative"))]
-        [(fx> (fx+ sp n) (jdata-length sv))
+        [(fx> (fx+ sp n) (jarr-len sv))
          (arraycopy-bounds-fail (string-append "last source index " (number->string (fx+ sp n)) (arraycopy-out-of se sv)))]
-        [(fx> (fx+ dp n) (jdata-length dv))
+        [(fx> (fx+ dp n) (jarr-len dv))
          (arraycopy-bounds-fail (string-append "last destination index " (number->string (fx+ dp n)) (arraycopy-out-of de dv)))]))
 
 ;; whether every element of an se array fits a de array, so the copy needs

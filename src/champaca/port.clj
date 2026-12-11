@@ -183,8 +183,8 @@
     ;; puns nil there), where Java throws NullPointerException: non-null
     ;; keeps Java's
     "array-length" (list 'alength (list 'non-null (value ctx a)))
-    ("array-ref" "byte-ref") (list 'aget (list 'non-null (value ctx a)) (value ctx b))
-    ("array-set!" "byte-set!") (list 'aset (list 'non-null (value ctx a)) (value ctx b) (value ctx c))
+    ("array-ref" "byte-ref" "int-ref" "dbl-ref") (list 'aget (list 'non-null (value ctx a)) (value ctx b))
+    ("array-set!" "byte-set!" "int-set!" "dbl-set!") (list 'aset (list 'non-null (value ctx a)) (value ctx b) (value ctx c))
     ;; a store into a reference array: (array-store! cell array index value)
     "array-store!" (list 'aset (list 'non-null (value ctx b)) (value ctx c) (value ctx (nth x 4)))
     "wrap-byte" (list 'unchecked-byte (value ctx a))

@@ -661,7 +661,7 @@
 (def-mhs "permuteArguments" (string-append "(Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;[I)" mh-ret)
   (lambda (target mt reorder)
     (let* ([ti (mh-info-of target)] [tp (mh-info-proc ti)] [targs (mh-info-args ti)]
-           [desc (mt-desc mt)] [nargs (desc-args desc)] [order (vector->list (jarr-vec reorder))])
+           [desc (mt-desc mt)] [nargs (desc-args desc)] [order (jarr->list (nn reorder))])
       (unless (fx= (length order) (length targs)) (wrong-type ti (length order)))
       ;; target argument k is new argument (list-ref order k)
       (make-mh desc

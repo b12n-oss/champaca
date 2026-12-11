@@ -41,30 +41,57 @@
 ;; by the descriptor object first (one eq? hash for the literal an allocation
 ;; site passes each time), then by its text.
 ;;
-;; A byte[] or boolean[] keeps its elements in a bytevector, one signed byte
-;; each (baload and bastore serve both types, so they share the form); every
-;; other array in a vector of eight-byte words. jarr-data is the storage
-;; either way. jarr-vec is the vector of an array known not to be one of
-;; those two, and raises if it is: a missed site errs instead of reading a
-;; bytevector through an unchecked vector-ref.
-(define-record-type (jarr make-jarr-record jarr?) (fields elem data) (sealed #t) (nongenerative champaca-jarr-bytes))
-(define (byte-elem? e) (and (fx= (string-length e) 1) (memv (string-ref e 0) '(#\B #\Z)) #t))
-(define (vector->jbytes v)
-  (let* ([n (vector-length v)] [b (make-bytevector n)])
-    ;; signed or unsigned bytes alike
-    (do ([i 0 (fx+ i 1)]) ((fx= i n) b) (bytevector-u8-set! b i (fxlogand (vector-ref v i) #xff)))))
+;; A byte[], boolean[], int[] or double[] keeps its elements packed in a
+;; bytevector: a signed byte each for byte and boolean (baload and bastore
+;; serve both types, so they share the form), a native 32-bit integer for
+;; int, a native IEEE double for double. Every other array keeps a vector of
+;; eight-byte words. jarr-data is the storage either way and jarr-len the
+;; element count. jarr-vec is the vector of an array known not to be packed,
+;; and raises if it is: a missed site errs instead of reading a bytevector
+;; through an unchecked vector-ref. The supported hosts are little-endian,
+;; so the native accesses here and the little-endian ones in memory.ss agree.
+(define-record-type (jarr make-jarr-record jarr?) (fields elem data len) (sealed #t) (nongenerative champaca-jarr-len))
+;; log2 of a packed element's size, or #f for an array kept in a vector
+(define (packed-shift e)
+  (and (fx= (string-length e) 1)
+       (case (string-ref e 0) [(#\B #\Z) 0] [(#\I) 2] [(#\D) 3] [else #f])))
+(define (byte-elem? e) (eqv? (packed-shift e) 0))
+(define (packed-count e d) (if (bytevector? d) (fxsrl (bytevector-length d) (packed-shift e)) (vector-length d)))
+(define (make-packed e n) (make-bytevector (fxsll n (packed-shift e)) 0))
+(define (vector->packed e v)
+  (let* ([n (vector-length v)] [b (make-packed e n)])
+    (case (packed-shift e)
+      ;; signed or unsigned bytes alike
+      [(0) (do ([i 0 (fx+ i 1)]) ((fx= i n) b) (bytevector-u8-set! b i (fxlogand (vector-ref v i) #xff)))]
+      [(2) (do ([i 0 (fx+ i 1)]) ((fx= i n) b) (bytevector-s32-native-set! b (fxsll i 2) (vector-ref v i)))]
+      [else (do ([i 0 (fx+ i 1)]) ((fx= i n) b) (bytevector-ieee-double-native-set! b (fxsll i 3) (inexact (vector-ref v i))))])))
 (define (make-jarr* e v)
-  (make-jarr-record e (if (and (vector? v) (byte-elem? e)) (vector->jbytes v) v)))
+  (let ([d (if (and (vector? v) (packed-shift e)) (vector->packed e v) v)])
+    (make-jarr-record e d (packed-count e d))))
 (define (jarr-vec a)
   (let ([v (jarr-data a)])
-    (if (bytevector? v) (error 'champaca "a byte or boolean array's storage read as a vector" (jarr-elem a)) v)))
-(define-syntax jdata-length
-  (syntax-rules () [(_ v) (let ([d v]) (if (bytevector? d) (#3%bytevector-length d) (#3%vector-length d)))]))
-(define (jarr-length a) (jdata-length (jarr-data a)))
+    (if (bytevector? v) (error 'champaca "a packed array's storage read as a vector" (jarr-elem a)) v)))
+(define (jarr-length a) (jarr-len a))
+;; any array's element i, which the caller has checked is in range
 (define (jarr-ref a i)
-  (let ([d (jarr-data a)]) (if (bytevector? d) (bytevector-s8-ref d i) (vector-ref d i))))
+  (let ([d (jarr-data a)])
+    (if (vector? d)
+        (vector-ref d i)
+        (case (string-ref (jarr-elem a) 0)
+          [(#\I) (bytevector-s32-native-ref d (fxsll i 2))]
+          [(#\D) (bytevector-ieee-double-native-ref d (fxsll i 3))]
+          [else (bytevector-s8-ref d i)]))))
 (define (jarr-set! a i x)
-  (let ([d (jarr-data a)]) (if (bytevector? d) (bytevector-s8-set! d i x) (vector-set! d i x))))
+  (let ([d (jarr-data a)])
+    (if (vector? d)
+        (vector-set! d i x)
+        (case (string-ref (jarr-elem a) 0)
+          [(#\I) (bytevector-s32-native-set! d (fxsll i 2) x)]
+          [(#\D) (bytevector-ieee-double-native-set! d (fxsll i 3) (inexact x))]
+          [else (bytevector-s8-set! d i x)]))))
+;; any array's elements as a list
+(define (jarr->list a)
+  (let loop ([i (fx- (jarr-len a) 1)] [acc '()]) (if (fx< i 0) acc (loop (fx- i 1) (cons (jarr-ref a i) acc)))))
 ;; a copy of an array's storage, either kind
 (define (jdata-copy d) (if (bytevector? d) (bytevector-copy d) (#3%vector-copy d)))
 (define elem-by-object (make-ephemeron-eq-hashtable))
@@ -505,7 +532,7 @@
 
 ;; Virtual and interface dispatch: one hashtable probe on the receiver's class.
 ;; Arrays dispatch through Object's vtable, except clone.
-(define (array-clone a) (make-jarr-record (jarr-elem a) (jdata-copy (jarr-data a))))
+(define (array-clone a) (make-jarr-record (jarr-elem a) (jdata-copy (jarr-data a)) (jarr-len a)))
 ;; key is a symbol in generated code; the runtime's own callers pass strings.
 (define clone-key (string->symbol "clone()Ljava/lang/Object;"))
 (define (jvirt x key)

@@ -13,18 +13,17 @@
 ;; --- arrays -------------------------------------------------------------------
 ;; making them, and the limits on their size, are in arrays.ss
 
-(define (bounds-error i v . site)   ; site: codegen's tag and pc, for the trace
+(define (bounds-error i n . site)   ; n: the length; site: codegen's tag and pc, for the trace
   (jthrow "java/lang/ArrayIndexOutOfBoundsException"
-          (string-append "Index " (number->string i) " out of bounds for length "
-                         (number->string (jdata-length v)))))
+          (string-append "Index " (number->string i) " out of bounds for length " (number->string n))))
 
 (define (jaload a i)
-  (let ([v (jarr-data (nn a))])
-    (if (and (fx>= i 0) (fx< i (jdata-length v))) (jarr-ref a i) (bounds-error i v))))
+  (let ([n (jarr-len (nn a))])
+    (if (and (fx>= i 0) (fx< i n)) (jarr-ref a i) (bounds-error i n))))
 
 (define (jastore a i x)
-  (let ([v (jarr-data (nn a))])
-    (if (and (fx>= i 0) (fx< i (jdata-length v))) (jarr-set! a i x) (bounds-error i v))))
+  (let ([n (jarr-len (nn a))])
+    (if (and (fx>= i 0) (fx< i n)) (jarr-set! a i x) (bounds-error i n))))
 
 (define (jarraylength a) (jarr-length (nn a)))
 
@@ -35,51 +34,66 @@
   (syntax-rules () [(_ x i tag pc) (let ([o x]) (if o (vector-ref (jobj-slots o) i) (npe-at tag pc)))]))
 (define-syntax field-set!
   (syntax-rules () [(_ x i v tag pc) (let ([o x]) (if o (vector-set! (jobj-slots o) i v) (npe-at tag pc)))]))
-;; The verifier gives iaload and the rest an array of their type, never a
-;; byte or boolean one, so jarr-data is a vector there; the index has just
+;; The verifier gives laload and the rest an array of their type, never a
+;; packed one (objects.ss), so jarr-data is a vector there; the index has just
 ;; been checked against it, so the access itself can skip Chez's checks
 ;; (#3%): safe code checks the type and bounds again, which more than doubles
-;; a loop. baload and bastore are byte-ref and byte-set! below.
+;; a loop. baload, iaload, daload and their stores are the packed forms below.
 (define-syntax array-ref
   (syntax-rules ()
     [(_ a i tag pc) (let ([arr a] [j i])
                     (if arr
                         (let ([v (jarr-data arr)])
-                          (if (fx< -1 j (#3%vector-length v)) (#3%vector-ref v j) (bounds-error j v tag pc)))
+                          (if (fx< -1 j (#3%vector-length v)) (#3%vector-ref v j) (bounds-error j (#3%vector-length v) tag pc)))
                         (npe-at tag pc)))]))
 ;; A loop's fast copy (codegen's versioning) took the array's vector and
 ;; length once before the loop, which checked it was an array, so an access
 ;; checks the index alone.
 (define-syntax vec-ref
-  (syntax-rules () [(_ v n i tag pc) (let ([j i]) (if (fx< -1 j n) (#3%vector-ref v j) (bounds-error j v tag pc)))]))
+  (syntax-rules () [(_ v n i tag pc) (let ([j i]) (if (fx< -1 j n) (#3%vector-ref v j) (bounds-error j n tag pc)))]))
 (define-syntax vec-set!
-  (syntax-rules () [(_ v n i x tag pc) (let ([j i] [y x]) (if (fx< -1 j n) (#3%vector-set! v j y) (bounds-error j v tag pc)))]))
+  (syntax-rules () [(_ v n i x tag pc) (let ([j i] [y x]) (if (fx< -1 j n) (#3%vector-set! v j y) (bounds-error j n tag pc)))]))
 (define-syntax array-set!
   (syntax-rules ()
     [(_ a i x tag pc) (let ([arr a] [j i])
                       (if arr
                           (let ([v (jarr-data arr)])
-                            (if (fx< -1 j (#3%vector-length v)) (#3%vector-set! v j x) (bounds-error j v tag pc)))
+                            (if (fx< -1 j (#3%vector-length v)) (#3%vector-set! v j x) (bounds-error j (#3%vector-length v) tag pc)))
                           (npe-at tag pc)))]))
-;; baload and bastore, on a byte[] or a boolean[]: a signed byte either way
-(define-syntax byte-ref
+;; baload, iaload and daload and their stores, on a packed array: the
+;; index is checked against the record's length, then shifted to a byte
+;; offset. A byte[] and a boolean[] share baload's signed byte.
+(define-syntax packed-ref
   (syntax-rules ()
-    [(_ a i tag pc) (let ([arr a] [j i])
-                    (if arr
-                        (let ([v (jarr-data arr)])
-                          (if (fx< -1 j (#3%bytevector-length v)) (#3%bytevector-s8-ref v j) (bounds-error j v tag pc)))
-                        (npe-at tag pc)))]))
-(define-syntax byte-set!
+    [(_ ref sh a i tag pc) (let ([arr a] [j i])
+                             (if arr
+                                 (let ([n (jarr-len arr)])
+                                   (if (fx< -1 j n) (ref (jarr-data arr) (#3%fxsll j sh)) (bounds-error j n tag pc)))
+                                 (npe-at tag pc)))]))
+(define-syntax packed-set!
   (syntax-rules ()
-    [(_ a i x tag pc) (let ([arr a] [j i])
-                      (if arr
-                          (let ([v (jarr-data arr)])
-                            (if (fx< -1 j (#3%bytevector-length v)) (#3%bytevector-s8-set! v j x) (bounds-error j v tag pc)))
-                          (npe-at tag pc)))]))
-(define-syntax bvec-ref
-  (syntax-rules () [(_ v n i tag pc) (let ([j i]) (if (fx< -1 j n) (#3%bytevector-s8-ref v j) (bounds-error j v tag pc)))]))
-(define-syntax bvec-set!
-  (syntax-rules () [(_ v n i x tag pc) (let ([j i] [y x]) (if (fx< -1 j n) (#3%bytevector-s8-set! v j y) (bounds-error j v tag pc)))]))
+    [(_ set sh a i x tag pc) (let ([arr a] [j i] [y x])
+                               (if arr
+                                   (let ([n (jarr-len arr)])
+                                     (if (fx< -1 j n) (set (jarr-data arr) (#3%fxsll j sh) y) (bounds-error j n tag pc)))
+                                   (npe-at tag pc)))]))
+(define-syntax byte-ref (syntax-rules () [(_ a i tag pc) (packed-ref #3%bytevector-s8-ref 0 a i tag pc)]))
+(define-syntax byte-set! (syntax-rules () [(_ a i x tag pc) (packed-set! #3%bytevector-s8-set! 0 a i x tag pc)]))
+(define-syntax int-ref (syntax-rules () [(_ a i tag pc) (packed-ref #3%bytevector-s32-native-ref 2 a i tag pc)]))
+(define-syntax int-set! (syntax-rules () [(_ a i x tag pc) (packed-set! #3%bytevector-s32-native-set! 2 a i x tag pc)]))
+(define-syntax dbl-ref (syntax-rules () [(_ a i tag pc) (packed-ref #3%bytevector-ieee-double-native-ref 3 a i tag pc)]))
+(define-syntax dbl-set! (syntax-rules () [(_ a i x tag pc) (packed-set! #3%bytevector-ieee-double-native-set! 3 a i x tag pc)]))
+;; the same in a versioned loop, over the storage and length taken before it
+(define-syntax packed-vref
+  (syntax-rules () [(_ ref sh v n i tag pc) (let ([j i]) (if (fx< -1 j n) (ref v (#3%fxsll j sh)) (bounds-error j n tag pc)))]))
+(define-syntax packed-vset!
+  (syntax-rules () [(_ set sh v n i x tag pc) (let ([j i] [y x]) (if (fx< -1 j n) (set v (#3%fxsll j sh) y) (bounds-error j n tag pc)))]))
+(define-syntax bvec-ref (syntax-rules () [(_ v n i tag pc) (packed-vref #3%bytevector-s8-ref 0 v n i tag pc)]))
+(define-syntax bvec-set! (syntax-rules () [(_ v n i x tag pc) (packed-vset! #3%bytevector-s8-set! 0 v n i x tag pc)]))
+(define-syntax ivec-ref (syntax-rules () [(_ v n i tag pc) (packed-vref #3%bytevector-s32-native-ref 2 v n i tag pc)]))
+(define-syntax ivec-set! (syntax-rules () [(_ v n i x tag pc) (packed-vset! #3%bytevector-s32-native-set! 2 v n i x tag pc)]))
+(define-syntax dvec-ref (syntax-rules () [(_ v n i tag pc) (packed-vref #3%bytevector-ieee-double-native-ref 3 v n i tag pc)]))
+(define-syntax dvec-set! (syntax-rules () [(_ v n i x tag pc) (packed-vset! #3%bytevector-ieee-double-native-set! 3 v n i x tag pc)]))
 ;; aastore: a reference array checks a non-null value against its element
 ;; type after the index, as the JVM does. Each site has a cell: its car is the
 ;; (interned) element descriptor it last stored into, its cdr #t when that is
@@ -104,7 +118,7 @@
                                                       (and (pair? c) (or (eq? (car c) k) (eq? (cdr c) k))))))))))
                      (array-store-miss ic arr o tag pc))
                    (#3%vector-set! v j o))
-                 (bounds-error j v tag pc)))
+                 (bounds-error j (#3%vector-length v) tag pc)))
            (npe-at tag pc)))]))
 (define (array-store-ok? arr o)
   (let ([e (jarr-elem arr)])
@@ -121,7 +135,7 @@
           [(and (eq? (car ic) e) c (not (eq? c #t))) (set-cdr! ic (cons k c))]
           [else (set-car! ic #f) (set-cdr! ic k) (set-car! ic e)])))
 (define-syntax array-length
-  (syntax-rules () [(_ a tag pc) (let ([arr a]) (if arr (jdata-length (jarr-data arr)) (npe-at tag pc)))]))
+  (syntax-rules () [(_ a tag pc) (let ([arr a]) (if arr (jarr-len arr) (npe-at tag pc)))]))
 ;; The same four as calls, for a method over codegen's ic-vector-limit. Every
 ;; inline copy carries Chez's sealed-record checks for the array (and, for a
 ;; store, the value), and the JDK's locale tables are methods of thousands of
@@ -135,6 +149,10 @@
 (define (big-array-length a tag pc) (array-length a tag pc))
 (define (big-byte-ref a i tag pc) (byte-ref a i tag pc))
 (define (big-byte-set! a i x tag pc) (byte-set! a i x tag pc))
+(define (big-int-ref a i tag pc) (int-ref a i tag pc))
+(define (big-int-set! a i x tag pc) (int-set! a i x tag pc))
+(define (big-dbl-ref a i tag pc) (dbl-ref a i tag pc))
+(define (big-dbl-set! a i x tag pc) (dbl-set! a i x tag pc))
 (define-syntax wrap-byte (syntax-rules () [(_ x) (ix- (ix-xor (ix-and x #xff) #x80) #x80)]))
 (define-syntax wrap-short (syntax-rules () [(_ x) (ix- (ix-xor (ix-and x #xffff) #x8000) #x8000)]))
 

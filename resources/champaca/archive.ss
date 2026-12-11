@@ -108,7 +108,7 @@
                 [(jarr? x)
                  ;; the payload first: enc visits children, which add rows
                  (let* ([e (jarr-elem x)]
-                        [p (cond [(bytevector? (jarr-data x)) (list->vector (bytevector->s8-list (jarr-data x)))]
+                        [p (cond [(bytevector? (jarr-data x)) (list->vector (jarr->list x))]
                                  [(member e '("C" "I" "J" "S" "F" "D")) (vector-copy (jarr-vec x))]
                                  [else (vector-map enc (jarr-vec x))])])
                    (add-row! (vector id 'a e h p)))]

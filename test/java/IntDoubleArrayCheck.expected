@@ -1,0 +1,21 @@
+ints: -1000000000 -997852517 1145335517 72667758500 1000
+int stores: -2147483648 2147483647 -1 2147483647 -1
+int loop: 1294967297 -858960744 -78016710910 java.lang.ArrayIndexOutOfBoundsException: Index 1000 out of bounds for length 1000
+doubles: 0.0 -0.0 NaN Infinity 4.9E-324 -1.7976931348623157E308 7.0 -Infinity
+double loop: -0.0 NaN Infinity 17.5 432.14285714285717 7.0
+nan bits: 7ff8000000000123 7ff8000000000123
+clone: 1294967297 42 true 0 1
+overlap: [1, 2, 1, 2, 3, 4, 5, 8] [3.0, 4.0, 5.0, 6.0, 7.0, 6.0, 7.0, 8.0]
+arraycopy errors: java.lang.ArrayIndexOutOfBoundsException: arraycopy: last source index 1001 out of bounds for int[1000] | java.lang.ArrayStoreException: arraycopy: type mismatch: can not copy int[] into double[] | java.lang.ArrayStoreException: arraycopy: type mismatch: can not copy double[] into long[] | java.lang.ArrayStoreException: arraycopy: type mismatch: can not copy int[] into object array[] | java.lang.ArrayIndexOutOfBoundsException: Index 3 out of bounds for length 3 | java.lang.ArrayIndexOutOfBoundsException: Index -1 out of bounds for length 2
+fill: [-5, -5, 77, 77, -5, -5, -5] [0.5, -0.0, -0.0, 0.5, 0.5] java.lang.IllegalArgumentException: fromIndex(5) > toIndex(3)
+arrays: 1530513530 1301600415 true false true 2 1 [-5, -5, 77, 77, -5, -5, -5, 0, 0] [0.5, 0.5, 0.0, 0.0]
+sort: [-2147483648, -3, -1, 0, 5, 7, 7, 9] [-Infinity, -2.0, -0.0, 0.0, 3.5, 1.0E300, NaN] 5 4 -2500 2 2502 1964757637
+reflection: 3 -9 100 7.0 1.25 100.0 [I [D java.lang.IllegalArgumentException: argument type mismatch | java.lang.ArrayIndexOutOfBoundsException: null | java.lang.IllegalArgumentException: argument type mismatch
+buffers: [3, -4, 99, 0, 0, 0, 0, 0] -4 [1.5, NaN, 0.0, 0.0] [1, 0, 0, 0, -2, -1, -1, -1, 3, 0, 0, 0] -2 8
+segments: 11223344 68 8755 85 ffffffff11223344 2.0 8000000000000000 [287454020, -1, 85] [2.0, -0.0] 8
+varhandles: true 0 [6, 10, -7, 0] -7 true [2.5, 0.0] java.lang.ArrayIndexOutOfBoundsException: Index 4 out of bounds for length 4
+permute: 434
+multi: [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 9]] [[[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]], [[0.0, 0.0, 0.0], [0.0, 0.0, -1.5]]] [I 3
+streams: [1, 4, 9, 16, 25, 36, 49, 64, 81, 100] 385 0.6 [4, 16, 36, 64, 100]
+bigint: 145 656042 580 30 gpbov2y1jzknjeshv1uejc4tuplrxswnhn5 16711681
+code points: H😀é中 5 [72, 128512, 233, 20013] 11111111111111111111111111111011

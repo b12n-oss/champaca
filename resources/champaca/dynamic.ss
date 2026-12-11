@@ -1222,7 +1222,7 @@
   (let ([m (guard (e [#t (for-each (lambda (m) (hashtable-delete! natives (string-append name "." (car m) (cadr m))))
                                    natives-defined)
                          (raise e)])
-             (let ([bv (if (vector? bytes) (vector->jbytes bytes) bytes)])
+             (let ([bv (if (vector? bytes) (vector->packed "B" bytes) bytes)])
                (define-class! (app-loader) (jstring name) bv 0 (bytevector-length bv) plain-definition #f)))])
     (hashtable-set! defined-supers name (cons super ifaces))
     m))

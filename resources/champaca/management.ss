@@ -207,9 +207,9 @@
 ;; OperatingSystemMXBean.getSystemLoadAverage: the 1, 5 and 15 minute figures
 (define libc-getloadavg (foreign-procedure "getloadavg" (uptr int) int))
 (defnative "jdk/internal/misc/Unsafe.getLoadAverage0([DI)I" (this arr n)
-  (let* ([n (fxmin n 3 (vector-length (jarr-vec (nn arr))))] [buf (foreign-alloc 24)])
+  (let* ([n (fxmin n 3 (jarr-len (nn arr)))] [buf (foreign-alloc 24)])
     (let ([got (libc-getloadavg buf n)])
-      (do ([i 0 (fx+ i 1)]) ((fx>= i got)) (vector-set! (jarr-vec arr) i (foreign-ref 'double buf (fx* i 8))))
+      (do ([i 0 (fx+ i 1)]) ((fx>= i got)) (jarr-set! arr i (foreign-ref 'double buf (fx* i 8))))
       (foreign-free buf)
       got)))
 (defnative "sun/management/ThreadImpl.getThreads()[Ljava/lang/Thread;" ()

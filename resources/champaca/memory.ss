@@ -44,8 +44,11 @@
 (define (elem-bits t e)
   (case t [("F") (float->bits e)] [("D") (double->bits e)] [else e]))
 
-;; A byte[] or boolean[] is a bytevector: any access is one bytevector
-;; operation at the byte index, little-endian as the arrays are laid out.
+;; A packed array (byte, boolean, int, double: objects.ss) is a bytevector:
+;; any access is one bytevector operation at the byte offset, little-endian
+;; as the arrays are laid out.
+(define-syntax packed-array?   ; a byte[], boolean[], int[] or double[]: a bytevector
+  (syntax-rules () [(_ o) (and (jarr? o) (bytevector? (jarr-data o)))]))
 (define (jbytes-get v b t)
   (case (string-ref t 0)
     [(#\B) (bytevector-s8-ref v b)] [(#\Z) (bytevector-u8-ref v b)]
@@ -140,9 +143,12 @@
 (define-override! "jdk/internal/util/ArraysSupport.vectorizedMismatch(Ljava/lang/Object;JLjava/lang/Object;JII)I"
   (lambda (a aoff b boff n log2)
     (cond
-      [(and (fx= log2 0) (array-of-scale? a aoff 0) (array-of-scale? b boff 0)
-            (bytevector? (jarr-data a)) (bytevector? (jarr-data b)))
-       (bytes-mismatch (jarr-data a) (fx- aoff array-base) (jarr-data b) (fx- boff array-base) n)]
+      [(and (array-of-scale? a aoff log2) (array-of-scale? b boff log2)
+            (packed-array? a) (packed-array? b))
+       ;; packed arrays compare their bytes (a double[] its raw bits, as
+       ;; the JDK's long reads do); the first differing byte's element
+       (let ([i (bytes-mismatch (jarr-data a) (fx- aoff array-base) (jarr-data b) (fx- boff array-base) (fxsll n log2))])
+         (if (fx< i 0) -1 (fxsra i log2)))]
       [(and (array-of-scale? a aoff log2) (array-of-scale? b boff log2))
         (let* ([av (jarr-vec a)] [bv (jarr-vec b)]
                [ai (fxsra (fx- aoff array-base) log2)] [bi (fxsra (fx- boff array-base) log2)])
@@ -245,8 +251,6 @@
 ;; an instance field of an object, the case atomics and locks hit: its offset is the slot index
 (define-syntax field-offset?
   (syntax-rules () [(_ o off) (and (jobj? o) (fx< off static-offset-tag))]))
-(define-syntax byte-array?   ; a byte[] or boolean[]: a bytevector
-  (syntax-rules () [(_ o) (and (jarr? o) (bytevector? (jarr-data o)))]))
 ;; the unsigned value of n bytes (n up to 4) at index i of byte vector v
 (define (vec-bytes->fx v i n be?)
   (let loop ([k 0] [acc 0])
@@ -266,7 +270,7 @@
 ;; unaligned-u and unaligned-put!'s four kinds of memory, one macro each so
 ;; the steps expand in place (a top-level procedure costs a call Chez can't
 ;; inline away; these run under every Unsafe unaligned access)
-(define-syntax ua-get-bytes   ; a byte[]: its elements in either order
+(define-syntax ua-get-bytes   ; a packed array: its bytes in either order
   (syntax-rules ()
     [(_ o off n be?)
      (bytevector-uint-ref (jarr-data o) (fx- off array-base) (if be? (endianness big) (endianness little)) n)]))
@@ -291,7 +295,7 @@
 ;; other array (mem-byte); n is 1, 2, 4 or 8
 (define (unaligned-u o off n be?)
   (cond
-    [(byte-array? o) (ua-get-bytes o off n be?)]
+    [(packed-array? o) (ua-get-bytes o off n be?)]
     [(not o) (ua-get-native off n be?)]
     [(whole-element o off n) => (lambda (i) (ua-get-element o i n be?))]
     [else (ua-get-memory o off n be?)]))
@@ -321,7 +325,7 @@
 ;; the n low bytes of x (any sign) written at off in o, in either order
 (define (unaligned-put! o off n x be?)
   (cond
-    [(byte-array? o) (ua-put-bytes o off n x be?)]
+    [(packed-array? o) (ua-put-bytes o off n x be?)]
     [(not o) (ua-put-native off n x be?)]
     [(whole-element o off n) => (lambda (i) (ua-put-element o i n x be?))]
     [else (ua-put-memory o off n x be?)]))
@@ -409,11 +413,11 @@
 (defnative "jdk/internal/misc/Unsafe.copyMemory0(Ljava/lang/Object;JLjava/lang/Object;JJ)V" (this src soff dst doff n)
   (cond
     [(and (jarr? src) (jarr? dst)) (copy-array-memory src soff dst doff n)]
-    ;; native memory and a byte[], the shape every file and channel read and
-    ;; write takes: one element per byte, no intermediate list
-    [(and (not src) (jarr? dst) (string=? (elem-type dst) "B"))
+    ;; native memory and a packed array, the shape every file and channel
+    ;; read and write takes (a byte[]): its bytes, no intermediate list
+    [(and (not src) (packed-array? dst))
      (jbytes-from-native! soff 0 (jarr-data dst) (- doff array-base) n)]
-    [(and (jarr? src) (not dst) (string=? (elem-type src) "B"))
+    [(and (packed-array? src) (not dst))
      (jbytes-to-native! (jarr-data src) (- soff array-base) doff 0 n)]
     [else
      (let ([bytes (let loop ([i (- n 1)] [acc '()]) (if (< i 0) acc (loop (- i 1) (cons (mem-byte src (+ soff i)) acc))))])
@@ -438,7 +442,7 @@
      ;; past the source (memmove)
      (let ([k (quotient n se)] [si (quotient sb se)] [di (quotient db se)] [sv (jarr-data src)] [dv (jarr-data dst)])
        (cond
-         [(bytevector? sv) (bytevector-copy! sv si dv di k)]   ; overlap handled
+         [(bytevector? sv) (bytevector-copy! sv sb dv db n)]   ; bytes; overlap handled
          [(or (not (eq? sv dv)) (fx<= di si))
            (do ([i 0 (fx+ i 1)]) ((fx= i k)) (vector-set! dv (fx+ di i) (vector-ref sv (fx+ si i))))]
          [else (do ([i (fx- k 1) (fx- i 1)]) ((fx< i 0)) (vector-set! dv (fx+ di i) (vector-ref sv (fx+ si i))))]))]))

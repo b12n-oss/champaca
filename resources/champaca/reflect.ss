@@ -1072,7 +1072,7 @@
       (jthrow "java/lang/IllegalArgumentException" #f)))
   (jmultiarray (string-append (make-string (jarraylength dims) #\[)
                               (class-name->desc (jclass-cname (mirror-class (nn cls)))))
-               (vector->list (jarr-vec dims))))
+               (jarr->list dims)))
 
 ;; HotSpot's checks and order: an array (of primitives, for the typed
 ;; methods), then the index (no message), then the value's type, which may

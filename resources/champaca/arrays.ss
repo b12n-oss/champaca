@@ -10,8 +10,8 @@
 ;; error as Java's OutOfMemoryError. Access to an array's elements is in
 ;; support.ss, next to the macros generated code reads them through.
 
-;; An array is a vector of eight-byte words, or for a byte[] or boolean[] a
-;; bytevector (objects.ss). A
+;; An array is a vector of eight-byte words, or for a byte[], boolean[],
+;; int[] or double[] a bytevector of its packed elements (objects.ss). A
 ;; length past HotSpot's limit (Integer.MAX_VALUE - 2), or a vector that
 ;; wouldn't fit in what the heap may still take, is OutOfMemoryError with
 ;; HotSpot's two messages. Without the check Chez asks the system for the
@@ -30,8 +30,11 @@
         ;; and ask again
         (and (<= bytes limit)
              (begin (full-collect) (<= (+ bytes (bytes-allocated)) limit))))))
-(define (array-fits? elem n)   ; a byte[] or boolean[] takes a byte an element
-  (and (fx<= n max-array-length) (heap-room? (if (byte-elem? elem) (fxquotient (fx+ n 7) 8) n))))
+;; the words n elements of elem take: packed ones by their size
+(define (elem-words elem n)
+  (let ([sh (packed-shift elem)]) (if sh (quotient (+ (ash n sh) 7) 8) n)))
+(define (array-fits? elem n)
+  (and (fx<= n max-array-length) (heap-room? (elem-words elem n))))
 (define (array-too-large n)
   (jthrow "java/lang/OutOfMemoryError"
           (if (> n max-array-length) "Requested array size exceeds VM limit" "Java heap space")))
@@ -40,13 +43,13 @@
   (cond
     [(fx< n 0) (jthrow "java/lang/NegativeArraySizeException" (number->string n))]
     [(and (fx>= n large-array-length) (not (array-fits? elem n))) (array-too-large n)]
-    [else (make-jarr elem (if (byte-elem? elem) (make-bytevector n 0) (#3%make-vector n default)))]))
+    [else (make-jarr-record (intern-elem elem) (if (packed-shift elem) (make-packed elem n) (#3%make-vector n default)) n)]))
 ;; generated code's newarray and anewarray, with elem already interned
 (define (jnewarray-interned elem n default)
   (cond
     [(fx< n 0) (jthrow "java/lang/NegativeArraySizeException" (number->string n))]
     [(and (fx>= n large-array-length) (not (array-fits? elem n))) (array-too-large n)]
-    [else (make-jarr-record elem (if (byte-elem? elem) (make-bytevector n 0) (#3%make-vector n default)))]))
+    [else (make-jarr-record elem (if (packed-shift elem) (make-packed elem n) (#3%make-vector n default)) n)]))
 
 (define (elem-default d)
   (case (string-ref d 0) [(#\L #\[) #f] [(#\F #\D) 0.0] [else 0]))
@@ -59,11 +62,9 @@
   ;; below it, but those below are still checked for a negative length, so
   ;; new int[0][-1] throws too.
   (define (negative n) (jthrow "java/lang/NegativeArraySizeException" (number->string n)))
-  ;; a byte[] or boolean[] leaf weighs a byte an element, the rest a word
-  (define leaf-words
-    (if (byte-elem? (substring desc (length dims) (string-length desc)))
-        (lambda (n) (quotient (+ n 7) 8))
-        (lambda (n) n)))
+  ;; a packed leaf weighs its elements' size, the rest a word an element
+  (define leaf (substring desc (length dims) (string-length desc)))
+  (define (leaf-words n) (elem-words leaf n))
   (let loop ([ds dims] [words 0])   ; words: the first array of each dimension so far
     (unless (null? ds)
       (let* ([n (car ds)] [w (if (null? (cdr ds)) (leaf-words n) n)])

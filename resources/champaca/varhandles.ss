@@ -516,7 +516,7 @@
     (let* ([t (vh-target-of (nn vh) "permuteCoordinates")]
            [ds (vh-target-coords t)]
            [new (map mirror->desc (jlist->list (nn new-list)))]
-           [reorder (vector->list (jarr-vec (nn reorder*)))]
+           [reorder (jarr->list (nn reorder*))]
            [mt (lambda (as) (method-type-text as "V"))])
       (unless (fx= (length reorder) (length ds))
         (vh-iae "old type parameter count and reorder array length do not match: " (mt ds)
