@@ -432,7 +432,7 @@
   (lambda (vh pos values*)
     (let* ([t (vh-target-of (nn vh) "insertCoordinates")]
            [ds (vh-target-coords t)]
-           [vs (vector->list (jarr-vec (nn values*)))])
+           [vs (jarr->list (nn values*))])
       (vh-check-pos pos ds)
       (when (fx> (fx+ pos (length vs)) (length ds)) (vh-iae "Too many values"))
       (if (null? vs)
@@ -445,7 +445,7 @@
   (lambda (vh pos types)
     (let* ([t (vh-target-of (nn vh) "dropCoordinates")]
            [ds (vh-target-coords t)]
-           [extra (map mirror->desc (vector->list (jarr-vec (nn types))))])
+           [extra (map mirror->desc (jarr->list (nn types)))])
       (when (or (fx< pos 0) (fx> pos (length ds))) (vh-bad-pos pos ds))
       (if (null? extra)
           vh
@@ -468,7 +468,7 @@
 (define (screen-checked-filter mh)
   (let ([types (mh-exception-types mh)])
     (cond [(not types) #t]
-          [(exists (lambda (c) (checked-exception-name? (jclass-cname (mirror-class c)))) (vector->list (jarr-vec types)))
+          [(exists (lambda (c) (checked-exception-name? (jclass-cname (mirror-class c)))) (jarr->list types))
            (vh-iae "Cannot adapt a var handle with a method handle which throws checked exceptions")]
           [else #f])))
 (define (checked-wrapped p unknown?)
@@ -485,7 +485,7 @@
   (lambda (vh pos filters)
     (let* ([t (vh-target-of (nn vh) "filterCoordinates")]
            [ds (vh-target-coords t)]
-           [fs (vector->list (jarr-vec (nn filters)))])
+           [fs (jarr->list (nn filters))])
       (vh-check-pos pos ds)
       (when (fx> (fx+ pos (length fs)) (length ds)) (vh-iae "Too many filters"))
       (if (null? fs)

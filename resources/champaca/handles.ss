@@ -36,7 +36,7 @@
 (define (mt-desc mt)
   (let ([r (jslot (nn mt) (jfield-index "java/lang/invoke/MethodType" "rtype"))]
         [ps (jslot mt (jfield-index "java/lang/invoke/MethodType" "ptypes"))])
-    (string-append "(" (apply string-append (map mirror->desc (vector->list (jarr-vec ps)))) ")"
+    (string-append "(" (apply string-append (map mirror->desc (jarr->list ps))) ")"
                    (mirror->desc r))))
 
 (define (desc->method-type desc)
@@ -253,7 +253,7 @@
     (apply (mh-info-proc info) xs)))
 
 (define (invoke-with-arguments mh arr)
-  (let ([xs (if arr (vector->list (jarr-vec arr)) '())])
+  (let ([xs (if arr (jarr->list arr) '())])
     (apply mh-call mh (args->desc (map (lambda (x) obj-desc) xs) obj-desc) xs)))
 
 ;; --- lookups -------------------------------------------------------------------
@@ -597,7 +597,7 @@
 (def-mhs "insertArguments" (string-append "(Ljava/lang/invoke/MethodHandle;I[Ljava/lang/Object;)" mh-ret)
   (lambda (mh pos vals)
     (let* ([info (mh-info-of mh)] [p (mh-info-proc info)] [args (mh-info-args info)]
-           [vs (vector->list (jarr-vec vals))] [n (length vs)])
+           [vs (jarr->list vals)] [n (length vs)])
       (when (or (fx< pos 0) (fx> (fx+ pos n) (length args)))
         (jthrow "java/lang/IllegalArgumentException" "insertArguments: bad position"))
       (let ([bound (map (lambda (t v) (adapt obj-desc t v)) (list-head (list-tail args pos) n) vs)])
@@ -613,7 +613,7 @@
              (lambda xs (apply p (append (list-head xs pos) (list-tail xs (fx+ pos n)))))
              #f)))
 (def-mhs "dropArguments" (string-append "(Ljava/lang/invoke/MethodHandle;I[Ljava/lang/Class;)" mh-ret)
-  (lambda (mh pos cs) (drop-arguments mh pos (map mirror->desc (vector->list (jarr-vec cs))))))
+  (lambda (mh pos cs) (drop-arguments mh pos (map mirror->desc (jarr->list cs)))))
 (def-mhs "dropArguments" (string-append "(Ljava/lang/invoke/MethodHandle;ILjava/util/List;)" mh-ret)
   (lambda (mh pos lst)
     (drop-arguments mh pos (map mirror->desc (vector->list (jarr-vec ((jvirt (nn lst) "toArray()[Ljava/lang/Object;") lst)))))))
@@ -626,7 +626,7 @@
                     (jslot (nn mh) (jfield-index "java/lang/invoke/MethodHandle" "type")) pos cs)])
       (if (eqv? dropped 0)
           mh
-          (drop-arguments mh pos (map mirror->desc (vector->list (jarr-vec cs))))))))
+          (drop-arguments mh pos (map mirror->desc (jarr->list cs)))))))
 ;; the same handle when it returns void already, as the JDK's
 (def-mhs "dropReturn" (string-append "(Ljava/lang/invoke/MethodHandle;)" mh-ret)
   (lambda (mh)
@@ -685,7 +685,7 @@
 (def-mhs "filterArguments" (string-append "(Ljava/lang/invoke/MethodHandle;I[Ljava/lang/invoke/MethodHandle;)" mh-ret)
   (lambda (target pos filters)
     (let* ([ti (mh-info-of target)] [targs (mh-info-args ti)] [tp (mh-info-proc ti)]
-           [fs (vector->list (jarr-vec (nn filters)))])
+           [fs (jarr->list (nn filters))])
       (when (or (fx< pos 0) (fx> (fx+ pos (length fs)) (length targs)))
         (vh-iae "too many filters"))
       ;; a filter maps one incoming argument to the target's parameter; a null
@@ -800,7 +800,7 @@
         (unless (or (not arr) (fx= (jarraylength arr) n))
           (vh-iae "array is not of length " (number->string n)))
         (apply p (append (list-head xs pos)
-                         (if arr (map (lambda (t v) (adapt elem t v)) spread (vector->list (jarr-vec arr))) '())
+                         (if arr (map (lambda (t v) (adapt elem t v)) spread (jarr->list arr)) '())
                          (list-tail xs (fx+ pos 1))))))))
 (def-mh "asSpreader" (string-append "(Ljava/lang/Class;I)" mh-ret)
   (lambda (mh c n) (spreader mh #f c n)))
@@ -908,7 +908,7 @@
                        (vh-iae "array is not of length " (number->string k)))
                      (apply mh-call (nn mh) site
                             (append (list-head xs n)
-                                    (if arr (vector->list (jarr-vec arr)) '())))))
+                                    (if arr (jarr->list arr) '())))))
                  #f)))))
 
 ;; exceptions as handles. A Java throw is a raise of the jobj, so guard with a

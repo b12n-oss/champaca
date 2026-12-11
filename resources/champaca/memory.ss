@@ -149,7 +149,8 @@
        ;; the JDK's long reads do); the first differing byte's element
        (let ([i (bytes-mismatch (jarr-data a) (fx- aoff array-base) (jarr-data b) (fx- boff array-base) (fxsll n log2))])
          (if (fx< i 0) -1 (fxsra i log2)))]
-      [(and (array-of-scale? a aoff log2) (array-of-scale? b boff log2))
+      [(and (array-of-scale? a aoff log2) (array-of-scale? b boff log2)
+            (not (packed-array? a)) (not (packed-array? b)))
         (let* ([av (jarr-vec a)] [bv (jarr-vec b)]
                [ai (fxsra (fx- aoff array-base) log2)] [bi (fxsra (fx- boff array-base) log2)])
           (check-hash-range! ai (fx+ ai n) (vector-length av))
