@@ -505,6 +505,12 @@ program may notice, and changes to the tasks.
 
 ### Performance
 
+- A lambda or method reference finds its class once per call site and keeps
+  it, where every evaluation looked the class up by name. Creating a
+  capturing lambda and a method reference takes 40 ns instead of 205, and a
+  warm PetClinic's median start over six runs went from 14.48 to 14.16 s.
+  The whole suite covers it: every lambda in the Java tests goes through
+  the new form.
 - A `byte[]` or `boolean[]` keeps its elements in a bytevector, a byte each,
   where every array was a vector of eight-byte words. String comparison,
   concatenation and copies use Chez's bytevector operations: `String.equals`
