@@ -83,7 +83,7 @@
     [(cond-> (into [iface] markers) (pos? (bit-and flags 1)) (conj "java/io/Serializable")) bridges]))
 
 (defn lambda-expr
-  "A LambdaMetafactory call site as a jlambda of a class of its own per call
+  "A LambdaMetafactory call site as a jlambda-ic of a class of its own per call
   site, as the JVM's: site holds the interface method's name, the interface
   descriptor, the captured values' expressions and the bootstrap entry."
   [{:keys [cls resolve method-key] :as e} pc {:keys [sam-name iface-desc captured bsm]}]
@@ -107,7 +107,7 @@
         lambda-class ((:lambda-class resolve) ifaces (cons (str sam-name sam-desc) (map #(str sam-name %) bridges))
                       (:name cls) (str method-key "@" pc))]
     (sx "let" (apply sx (map sx cvars captured))
-        (sx "jlambda" (str-lit lambda-class) (sx "lambda" (apply sx params) body)))))
+        (sx "jlambda-ic" ((:ic! e)) (str-lit lambda-class) (sx "lambda" (apply sx params) body)))))
 
 ;; --- bootstrap constants -------------------------------------------------------------
 ;; A constant-pool entry as a datum the runtime (handles.ss) turns into a Java

@@ -279,6 +279,18 @@
 
 (define (jlambda cname proc)
   (let ([o (jnew cname)]) (vector-set! (jobj-slots o) 0 proc) o))
+;; A lambda call site in generated code: its class is found by name once and
+;; kept in the site's cell, as jnew-ic keeps a new's. Like jlambda it doesn't
+;; initialize the class.
+(define-syntax jlambda-ic
+  (syntax-rules ()
+    [(_ cell cname proc)
+     (let* ([c (or (car cell) (jlambda-cell! cell cname))]
+            [o (make-jobj c (#3%vector-copy (jclass-template c)))])
+       (vector-set! (jobj-slots o) 0 proc)
+       o)]))
+(define (jlambda-cell! cell cname)
+  (let ([c (find-class cname)]) (set-car! cell c) c))
 (define |champaca/Lambda.invoke| (lambda (this . args) (apply (vector-ref (jobj-slots this) 0) args)))
 
 (define box-classes
