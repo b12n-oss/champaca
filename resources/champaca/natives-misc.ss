@@ -190,10 +190,13 @@
 ;; the intrinsic; a bad one throws as the interpreter would) and no wrap
 ;; per step beyond the int one. A basic type the JDK doesn't hash here is
 ;; its exception.
+(define-syntax int32   ; a fixnum wrapped to the Java int it stands for
+  (syntax-rules ()
+    [(_ x) (let ([y (#3%fxlogand x #xffffffff)])
+             (if (#3%fx>= y #x80000000) (#3%fx- y #x100000000) y))]))
 (define-syntax hash-step   ; 31 * h + e, as a Java int
   (syntax-rules ()
-    [(_ h e) (let ([y (#3%fxlogand (#3%fx+ (#3%fx* 31 h) e) #xffffffff)])
-               (if (#3%fx>= y #x80000000) (#3%fx- y #x100000000) y))]))
+    [(_ h e) (int32 (#3%fx+ (#3%fx* 31 h) e))]))
 ;; A range past the vector: the exception the JVM's interpreter throws from
 ;; the loop, naming the first index it would have read (the intrinsic's
 ;; behaviour is undefined there; no JDK caller passes one, but a Scheme
@@ -212,15 +215,30 @@
           h
           (loop (#3%fx+ i 1)
                 (hash-step h (if mask (#3%fxlogand (#3%vector-ref v i) mask) (#3%vector-ref v i))))))))
-;; a byte[]'s or boolean[]'s bytes, unsigned or signed
+;; A byte[]'s or boolean[]'s bytes, unsigned or signed. Four bytes a step:
+;; 31^4 h + 31^3 b0 + 31^2 b1 + 31 b2 + b3 is the same int as four single
+;; steps, and with h an int and each b under 256 it stays under 2^52, so one
+;; wrap a step does. The rest one at a time.
+(define-syntax bytes-hash-loop
+  (syntax-rules ()
+    [(_ ref v from end init)
+     (let ([end4 (#3%fx- end (#3%fxlogand (#3%fx- end from) 3))])
+       (let loop4 ([i from] [h init])
+         (if (#3%fx< i end4)
+             (loop4 (#3%fx+ i 4)
+                    (int32 (#3%fx+ (#3%fx* h 923521)
+                                   (#3%fx+ (#3%fx* (ref v i) 29791)
+                                           (#3%fx+ (#3%fx* (ref v (#3%fx+ i 1)) 961)
+                                                   (#3%fx+ (#3%fx* (ref v (#3%fx+ i 2)) 31)
+                                                           (ref v (#3%fx+ i 3))))))))
+             (let loop ([i i] [h h])
+               (if (#3%fx>= i end) h (loop (#3%fx+ i 1) (hash-step h (ref v i))))))))]))
 (define (bytes-hash v from len init unsigned?)
   (let ([end (fx+ from len)])
     (check-hash-range! from end (bytevector-length v))
     (if unsigned?
-        (let loop ([i from] [h init])
-          (if (#3%fx>= i end) h (loop (#3%fx+ i 1) (hash-step h (#3%bytevector-u8-ref v i)))))
-        (let loop ([i from] [h init])
-          (if (#3%fx>= i end) h (loop (#3%fx+ i 1) (hash-step h (#3%bytevector-s8-ref v i))))))))
+        (bytes-hash-loop #3%bytevector-u8-ref v from end init)
+        (bytes-hash-loop #3%bytevector-s8-ref v from end init))))
 (define-override! "jdk/internal/util/ArraysSupport.vectorizedHashCode(Ljava/lang/Object;IIII)I"
   (lambda (a from len init basic)
     (let ([v (jarr-data (nn a))])
@@ -243,14 +261,34 @@
 (define-override! "java/lang/StringLatin1.equals([B[B)Z"
   (lambda (value other)
     (if (bytevector=? (jarr-data (nn value)) (jarr-data (nn other))) 1 0)))
+;; The first c in v[from, max), or -1, four bytes a step where it can: from
+;; a multiple of 4 on, each aligned word XORed with c in every byte has a
+;; zero byte exactly when c is there (the borrow test below), and only then
+;; are its bytes read one by one. A 32-bit word is a fixnum, so no word
+;; allocates. The caller checks the range.
+(define (bytes-index v c from max)
+  (let ([pat (#3%fx* c #x01010101)])
+    (define (bytes i)
+      (cond [(#3%fx>= i max) -1]
+            [(#3%fx= (#3%bytevector-u8-ref v i) c) i]
+            [else (bytes (#3%fx+ i 1))]))
+    (define (words i)
+      (if (#3%fx> (#3%fx+ i 4) max)
+          (bytes i)
+          (let ([x (#3%fxlogxor (#3%bytevector-u32-native-ref v i) pat)])
+            (if (#3%fx= 0 (#3%fxlogand (#3%fx- x #x01010101) (#3%fxlognot x) #x80808080))
+                (words (#3%fx+ i 4))
+                (bytes i)))))
+    (let head ([i from])
+      (cond [(#3%fx>= i max) -1]
+            [(#3%fx= 0 (#3%fxlogand i 3)) (words i)]
+            [(#3%fx= (#3%bytevector-u8-ref v i) c) i]
+            [else (head (#3%fx+ i 1))]))))
 (define-override! "java/lang/StringLatin1.indexOfChar([BIII)I"
   (lambda (value ch from max)
     (let ([v (jarr-data (nn value))] [c (fxlogand ch #xff)])   ; (byte) ch, as the JDK compares
       (when (fx< from max) (check-hash-range! from max (bytevector-length v)))
-      (let loop ([i from])   ; inside the range just checked
-        (cond [(#3%fx>= i max) -1]
-              [(#3%fx= (#3%bytevector-u8-ref v i) c) i]
-              [else (loop (#3%fx+ i 1))])))))
+      (bytes-index v c from max))))
 ;; behind String.indexOf(String) and indexOf(String, int): the first byte of
 ;; str found in value[from, count - scount], then the rest compared. The
 ;; reads are checked once, as above. str[0] is read even when no position is

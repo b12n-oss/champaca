@@ -1,0 +1,4 @@
+Arrays.hashCode(byte[]): 328 arrays, first -243963743
+String.hashCode: 231 strings, whole 450394172
+indexOf: 31 first occurrences in 85 chars, '#' -1, '$' 73
+all match
