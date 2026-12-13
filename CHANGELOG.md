@@ -505,6 +505,11 @@ program may notice, and changes to the tasks.
 
 ### Performance
 
+- `Arrays.hashCode(byte[])` and `String.hashCode` hash four bytes a step,
+  and `String.indexOf(char)` tests four bytes a step. On a 151-character
+  string, hashing takes 86 ns instead of 245 and an `indexOf` that doesn't
+  match 77 instead of 107. A warm PetClinic start didn't measurably change.
+  `ByteLoopCheck` covers both against the JVM.
 - A lambda or method reference finds its class once per call site and keeps
   it, where every evaluation looked the class up by name. Creating a
   capturing lambda and a method reference takes 40 ns instead of 205, and a
