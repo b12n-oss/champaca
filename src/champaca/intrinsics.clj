@@ -21,6 +21,14 @@
    "java/lang/String.length()I" "jstring-length"
    "java/lang/String.isEmpty()Z" "jstring-empty?"})
 
+(def ^:private interface-forms
+  "java.lang.CharSequence methods String implements, called through the
+  interface. java.util.regex and Spring Boot's jar URL code read strings this
+  way."
+  {"java/lang/CharSequence.charAt(I)C" "jcs-char-at"
+   "java/lang/CharSequence.length()I" "jcs-length"
+   "java/lang/CharSequence.isEmpty()Z" "jcs-empty?"})
+
 (def ^:private static-forms
   "The range checks behind every collection and string index, and
   requireNonNull."
@@ -60,6 +68,14 @@
   [k recv argv method]
   (when-let [form (direct-forms k)]
     (apply sx form recv (concat argv [method]))))
+
+(defn interface-form
+  "The in-line form for an invokeinterface of the method named k, or nil:
+  recv is the receiver's text, argv the arguments', lookup the dispatch that
+  finds the method for any receiver that isn't a String."
+  [k recv argv lookup]
+  (when-let [form (interface-forms k)]
+    (apply sx form recv (concat argv [lookup]))))
 
 (defn static-form
   "The in-line form for an invokestatic of the method named k, or nil. cell!

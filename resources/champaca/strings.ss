@@ -104,8 +104,7 @@
 ;; the two of a UTF-16 unit (low byte first, as the JDK stores them on the
 ;; little-endian machines champaca runs on). Anything else calls the method
 ;; itself, passed as slow, so the exception, its message and its stack trace
-;; are the JDK's own. The method is not overridden: a call through
-;; CharSequence still runs the Java code.
+;; are the JDK's own. The method is not overridden.
 (define-syntax jstring-value-bytes   ; the byte[]'s bytevector, the slot numbers looked up once
   (syntax-rules ()
     [(_ slots)
@@ -133,6 +132,30 @@
     [(_ s slow)
      (let* ([slots (jobj-slots s)] [v (jstring-value-bytes slots)])
        (if (#3%fx= 0 (#3%bytevector-length v)) 1 0))]))
+
+;; The same three called through CharSequence, as java.util.regex and Spring
+;; Boot's jar URLs do. A String receiver takes the forms above. Any other
+;; receiver, null included, goes to lookup, the call site's own dispatch,
+;; which is also the slow path for a String index out of range. string-class
+;; is #f until the first String is made, so the test fails safe before then.
+(define-syntax jcs-string?
+  (syntax-rules ()
+    [(_ o) (and (jobj? o) (#3%eq? (jobj-cls o) string-class))]))
+(define-syntax jcs-char-at
+  (syntax-rules ()
+    [(_ s i lookup)
+     (let ([o s] [k i])
+       (if (jcs-string? o)
+           (jstring-char-at o k (lambda (o k) (lookup o k)))
+           (lookup o k)))]))
+(define-syntax jcs-length
+  (syntax-rules ()
+    [(_ s lookup)
+     (let ([o s]) (if (jcs-string? o) (jstring-length o #f) (lookup o)))]))
+(define-syntax jcs-empty?
+  (syntax-rules ()
+    [(_ s lookup)
+     (let ([o s]) (if (jcs-string? o) (jstring-empty? o #f) (lookup o)))]))
 
 (define (jstring->scheme o)
   (string-slots!)

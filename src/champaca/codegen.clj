@@ -21,7 +21,7 @@
   (:require [clojure.string :as str]
             [champaca.bytecode :refer [array-loops backward-ranges blocks decode halves-use? live-locals load-ops param-slots split-locals store-ops successors]]
             [champaca.cgtext :refer [*inline-site* *method-tag* at jstring-lit-arg jstring-lit-form label method-global num-lit parse-desc site static-global str-lit sx sym]]
-            [champaca.intrinsics :refer [direct-form static-form]]
+            [champaca.intrinsics :refer [direct-form interface-form static-form]]
             [champaca.lambdas :refer [condy const-datum lambda-expr]]
             [champaca.linkage :refer [bad-class local-names missing-class missing-method refused-class resolve-bsm-args! resolve-site! resolve-type! wrong-kind]]))
 
@@ -674,7 +674,10 @@
           (apply sx (at pc (callee e pc decl ref)) (sx "nn-at" recv (site pc)) argv))
       (if-let [pp (and (= op :invokevirtual) ((:package-private-decl resolve) class name desc))]
         (apply sx (at pc (sx "jvirt-pp-ic" ((:ic! e)) recv (key) (str "'" (sym pp)) (site pc))) recv argv)
-        (apply sx (at pc (sx "jvirt-ic" ((:ic! e)) recv (key) (site pc))) recv argv)))))
+        (let [lookup (sx "jvirt-ic" ((:ic! e)) recv (key) (site pc))]
+          (or (and (not *plain*) (= op :invokeinterface)
+                   (some->> (interface-form (str class "." name desc) recv argv lookup) (at pc)))
+              (apply sx (at pc lookup) recv argv)))))))
 
 (defn- virtual-call
   "invokevirtual or invokeinterface. A VarHandle access mode and
