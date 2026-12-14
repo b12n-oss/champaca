@@ -1,0 +1,10 @@
+sum -163850278 -2031206148 -1 -163850278 -2031206148 1211114138 -1 -1048944393
+sum -163850278 -2031206148 -1 -163850278 -2031206148 1211114138 -1 -1048944393
+sum -163850278 -2031206148 -1 -163850278 -2031206148 1211114138 -1 -1048944393
+44 false [StringIndexOutOfBoundsException: Index -1 out of bounds for length 44] [106] [47] [StringIndexOutOfBoundsException: Index 44 out of bounds for length 44]
+6 false [StringIndexOutOfBoundsException: Index -1 out of bounds for length 6] [955] [122] [StringIndexOutOfBoundsException: Index 6 out of bounds for length 6]
+0 true [StringIndexOutOfBoundsException: Index -1 out of bounds for length 0] [StringIndexOutOfBoundsException: Index 0 out of bounds for length 0] [StringIndexOutOfBoundsException: Index -1 out of bounds for length 0] [StringIndexOutOfBoundsException: Index 0 out of bounds for length 0]
+2 false [StringIndexOutOfBoundsException: Index -1 out of bounds for length 2] [97] [98] [StringIndexOutOfBoundsException: Index 2 out of bounds for length 2]
+2 false [StringIndexOutOfBoundsException: Index -1 out of bounds for length 2] [98] [99] [StringIndexOutOfBoundsException: Index 2 out of bounds for length 2]
+NPE true
+regex app | true
