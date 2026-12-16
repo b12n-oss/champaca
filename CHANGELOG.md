@@ -509,7 +509,9 @@ program may notice, and changes to the tasks.
   line, as the same calls on `String` already did. `java.util.regex` and
   Spring Boot's launcher call them this way. Summing a 110-character String
   through `CharSequence` takes 0.73 µs instead of 2.0, and a regex `find`
-  on it 4.9 µs instead of 7.5. `CharSequenceCheck` covers String, other
+  on it 4.9 µs instead of 7.5. A warm PetClinic start was faster in six
+  of six alternating pairs, medians 15.02 and 14.34 s. `CharSequenceCheck`
+  covers String, other
   receivers and null at one call site against the JVM.
 - `Arrays.hashCode(byte[])` and `String.hashCode` hash four bytes a step,
   and `String.indexOf(char)` tests four bytes a step. On a 151-character
